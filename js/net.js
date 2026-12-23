@@ -15,7 +15,7 @@ const SNAP_EVERY = 1 / 30;            // seconds between two pictures of the mat
 const LOST_AFTER = 12000;             // ms without any message: the other side is gone
 const RELAY_AT = 2500, DIRECT_FIRST = 5000;      // ms: when a guest prepares the second way, and when they start to use it
 const GONE_AFTER = 12000;             // ms: the meeting server does not know the room. Maybe the host only lost the internet for a moment
-const CONNECT_TIME = 40000, TRY_AGAIN = 2000, MAX_TRIES = 10, MEET_AGAIN = 2000, MAX_MEETS = 9;   // ms: when to give up, when to start one more try to reach the host, and one more try to reach the meeting server
+const CONNECT_TIME = 60000, TRY_AGAIN = 2000, MAX_TRIES = 10, MEET_AGAIN = 2000, MAX_MEETS = 9;   // ms: when to give up, when to start one more try to reach the host, and one more try to reach the meeting server
 // These servers only tell a browser its own internet address. The default list of PeerJS also has
 // relay servers that do not exist any more, and waiting for them makes many tries fail.
 const PEER_OPTIONS = { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
@@ -102,7 +102,8 @@ function welcome(conn) {
   conn.on('data', readable(m => fromGuest(conn, m)));
   conn.on('close', () => dropGuest(conn));
   conn.on('error', () => dropGuest(conn));
-  if (net.knocks.get(conn.peer) !== 0) net.knocks.set(conn.peer, performance.now());      // 0: this person is in the room already
+  if (conn.metadata && net.guests.some(g => g.conn.peer === conn.metadata)) net.knocks.set(conn.peer, 0);          // 0: this person is in the room already
+  if (net.knocks.get(conn.peer) !== 0) net.knocks.set(conn.peer, performance.now());
   showKnocks();
 }
 // The host sees that somebody tries to come in, also when it does not work.
@@ -120,7 +121,7 @@ function joinRoom(id) {
 const tries = new Set();
 function callHost() {
   net.triedAt = performance.now();
-  tryConn(net.peer.connect(net.room, { reliable: true }));
+  tryConn(net.peer.connect(net.room, { reliable: true, metadata: net.relay ? net.relay.id : '' }));       // so the host knows a friend who is there over the second way
 }
 function callAgain(now) {
   const relayed = !!net.conn;           // connected over the second way: look for a direct connection for one more minute, but not so often

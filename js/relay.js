@@ -36,14 +36,14 @@ const openRelay = (() => {
       send(topic, body) { if (line.ready && ws.readyState === 1) ws.send(packet(0x30, text(topic), body)); },
       tick(now) {
         if (!ws) { if (now >= nextTry) start(now); return; }
-        if (now - heard > (line.ready ? 45000 : 12000)) { drop(now); return; }                      // no answer: start again
-        if (line.ready && now - pinged > 20000) { pinged = now; ws.send(packet(0xC0, [])); }
+        if (now - heard > (line.ready ? 25000 : 5000)) { drop(now); return; }                      // no answer: start again
+        if (line.ready && now - pinged > 9000) { pinged = now; ws.send(packet(0xC0, [])); }
       },
       stop() { nextTry = Infinity; if (ws) drop(0); nextTry = Infinity; },
     };
     function drop(now) {
       const old = ws;
-      ws = null; line.ready = false; nextTry = now + Math.min(60000, 2000 * 2 ** fails++);
+      ws = null; line.ready = false; nextTry = now + Math.min(60000, 1000 * 2 ** fails++);
       old.onopen = old.onmessage = old.onclose = old.onerror = null;
       try { old.close(); } catch (e) { /* it is closed already */ }
     }
