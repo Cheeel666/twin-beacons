@@ -91,6 +91,12 @@ const SFX = {
   paper: () => { hiss(0.34, 0.22, 1400, 4600, 0, { q: 1.6, attack: 0.05 }); tone(740, 0.2, 'triangle', 0.08, 1180, 0, { wet: 0.4 }); },
   takeoff: () => { hiss(0.6, 0.45, 300, 3600, 0, { type: 'lowpass', attack: 0.12, wet: 0.4 }); tone(120, 0.6, 'sawtooth', 0.16, 620, 0, { lp: 600, lpTo: 3000, attack: 0.1 }); },
   jet: () => { hiss(0.5, 0.6, 300, 2600, 0, { type: 'lowpass', attack: 0.4, wet: 0.5 }); hiss(1.3, 0.75, 2600, 160, 0.42, { type: 'lowpass', attack: 0.05, wet: 0.7 }); tone(1500, 0.5, 'sawtooth', 0.07, 1750, 0, { lp: 3200, attack: 0.35 }); tone(1500, 1.1, 'sawtooth', 0.08, 640, 0.45, { lp: 3000, lpTo: 700, wet: 0.5 }); tone(58, 1.6, 'sine', 0.55, 34, 0.15, { attack: 0.3 }); },
+  // Ilya: a kiss, a slide on smooth shoes, the classic whistle, a very big hammer, and a broken heart
+  kiss: () => { tone(420, 0.09, 'sine', 0.26, 1500, 0, { wet: 0.2 }); hiss(0.05, 0.24, 4200, 7000, 0.07, { q: 2 }); tone(880, 0.16, 'triangle', 0.09, 1320, 0.1, { wet: 0.4 }); },
+  slide: () => { tone(1500, 0.36, 'sine', 0.12, 480, 0, { wet: 0.3 }); hiss(0.34, 0.2, 5200, 2200, 0, { q: 3 }); },
+  whistle: () => { tone(880, 0.2, 'sine', 0.17, 1950, 0, { attack: 0.03, wet: 0.4 }); tone(880, 0.16, 'sine', 0.17, 1650, 0.3, { attack: 0.03, wet: 0.4 }); tone(1650, 0.32, 'sine', 0.17, 620, 0.45, { attack: 0.02, wet: 0.4 }); },
+  bonk: () => { tone(190, 0.34, 'sine', 0.6, 62); tone(620, 0.12, 'square', 0.13, 240, 0, { lp: 1800 }); hiss(0.1, 0.35, 900, 200, 0, { type: 'lowpass' }); [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.26, 'triangle', 0.09, null, 0.14 + i * 0.07, { wet: 0.5 })); },
+  heartbreak: () => { [659, 622, 587, 440].forEach((f, i) => tone(f, i === 3 ? 0.55 : 0.2, 'triangle', 0.13, f * 0.95, i * 0.17, { wet: 0.4 })); hiss(0.12, 0.2, 5200, 2400, 0, { q: 2 }); },
   laser: () => { tone(60, 3.9, 'sawtooth', 0.24, 85, 0.35, { lp: 700, attack: 0.3, wet: 0.5 }); tone(1500, 0.45, 'sine', 0.16, 180); hiss(3.4, 0.17, 1700, 900, 0.5, { attack: 0.2 }); },
   build: () => { [500, 700, 950].forEach((f, i) => tone(f, 0.07, 'square', 0.1, null, i * 0.07, { lp: 2600 })); hiss(0.1, 0.2, 2500, null, 0.2); },
   boom: () => boomSound(0.7), boom2: () => { boomSound(1.5); hiss(1.5, 0.3, 500, 60, 0.1, { type: 'lowpass', wet: 0.9 }); }, stomp: () => { tone(90, 0.24, 'sine', 0.55, 32); hiss(0.14, 0.3, 600, 150, 0, { type: 'lowpass' }); },

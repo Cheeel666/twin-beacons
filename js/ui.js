@@ -68,6 +68,7 @@ const BUFFS = {
   focus: ['Focus', 'buff'], iron: ['Shield', 'shield'], mist: ['Healing', 'heal'], wind: ['Healing', 'heal'], stim: ['Stim', 'stim'], cloak: ['Hidden', 'ghost'], ambush: ['Next hit +', 'blade'], surge: ['Next hit +', 'shard'], drone: ['Shield', 'shield'],
   crunch: ['Crunch time', 'can'], star1: ['★', 'star'], star2: ['★★', 'star'], star3: ['★★★', 'star'], star4: ['★★★★', 'star'], star5: ['★★★★★', 'star'],
   overdrive: ['Overdrive', 'buff'], barrier: ['Shield', 'shield'], plates: ['Plates', 'shield'], 'p-haste': ['Turbo', 'boots'], 'p-power': ['Overclock', 'bolt'], 'p-shield': ['Aegis', 'shield'], rage: ['Damage chip', 'chip'], afterimage: ['Fast', 'boots'], restart: ['Restart', 'second'], shell: ['Trophy', 'shield'], hot: ['On fire', 'flame', 1],
+  love1: ['♥', 'hammer'], love2: ['♥♥', 'hammer'], love3: ['♥♥♥', 'hammer'], love4: ['♥♥♥♥', 'hammer'], love5: ['♥♥♥♥♥', 'hammer'], smooth: ['Smooth', 'moonwalk'], charm: ['In love', 'heart', 1],
   runway: ['Next hit +', 'runway'], flight: ['Flying', 'takeoff'], airdrop: ['Shield', 'shield'],
   stun: ['Stunned', 'bolt', 1], slow: ['Slow', 'dash', 1], virus: ['Burning', 'virus', 1],
 };

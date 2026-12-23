@@ -327,6 +327,7 @@ const goldMul = h => (h.ai ? h.ai.cfg.goldMul : 1);
 // A turret and a Twin work for their owner.
 const actorOf = src => { while (src && src.owner) src = src.owner; return src; };
 const stunned = u => u.buffs.some(b => b.stun);
+const inLove = u => u.buffs.some(b => b.id === 'charm') && !u.buffs.some(b => b.stun && b.id !== 'charm');       // Ilya winked at this one
 const flying = u => u.buffs.some(b => b.id === 'flight');           // Efim in the air: nothing can hit him
 const inRange = (u, t, extra = 0) => dist(u, t) <= u.range + t.r + extra;
 function earn(h, amount) { amount *= (state.rules.gold || 1) * (mod(h, 'spender') ? 1.2 : 1); h.gold += amount; h.sum.earned += amount; }
@@ -488,6 +489,7 @@ function chainLightning(h, from, first, dmg, jumps, falloff, type, skip) {
 function killUnit(u, src) {
   const actor = actorOf(src);
   const killer = actor && actor.kind === 'hero' ? actor : null;
+  loseLove(u);
   u.alive = false; u.hp = 0; u.buffs.length = 0; u.target = null;
   if (u.kind === 'twin') { twinGone(u); if (killer) { earn(killer, 15); forPlayer(killer, () => addText(u.x, u.y - 34, '+15', '#ffe066', 20)); } return; }
   const small = u.kind === 'creep' || u.kind === 'neutral' || u.kind === 'turret';
@@ -570,6 +572,42 @@ function gainStar(h) {
   if (old) Object.assign(old, star); else addBuff(h, star);
   fxRing(h.x, h.y, 90, 30, 0.4, '#ffd23d', 5);
 }
+// Ilya, "Full of Love": 1 to 5 hearts on his hammer. Every number has its own id, so friends see the right one too.
+const loveOf = u => { const b = u.buffs.find(o => o.id.startsWith('love')); return b ? Number(b.id[4]) : 0; };
+function gainLove(h) {
+  const n = loveOf(h) + 1, old = h.buffs.find(o => o.id.startsWith('love'));
+  if (h.def.id !== 'charmer' || !h.alive || n > 5) return;
+  const love = { id: 'love' + n, dur: 9999, power: 0.03 * n };
+  if (old) Object.assign(old, love); else addBuff(h, love);
+  fxRing(h.x, h.y, 24, 80, 0.4, h.look.accent, 5);
+}
+function loseLove(h) {
+  if (!loveOf(h)) return;
+  addText(h.x, h.y - h.r - 40, 'Heartbreak!', '#ffd0d8', 34, true); fxDebris(h.x, h.y, 8, h.look.accent); sfxAt('heartbreak', h);
+}
+// Somebody falls in love: they walk to him (or to his Twin) and cannot do anything else.
+const LOVE_WORDS = ['He smells so good…', 'Why do I like him?', 'Wow. That hoodie…', 'Call me!', 'My heart! My armor!', 'I am not crying!'];
+function charm(src, u, dur) {
+  addBuff(u, { id: 'charm', dur, stun: true, by: src });
+  if (u.kind !== 'hero' || !inLove(u)) return;
+  gainLove(actorOf(src));
+  if (state.mode !== 'play') return;
+  u.quipAt = state.time + 4;
+  state.fx.push({ type: 'say', h: u, x: u.x, y: u.y, text: pick(LOVE_WORDS), life: 1.9, t: 0 });
+}
+function walkInLove(u, dt) {
+  const b = inLove(u) && u.buffs.find(o => o.id === 'charm');
+  if (b && b.by && b.by.alive) stepToward(u, b.by.x, b.by.y, dt * 0.6, b.by.r + u.r + 14);
+}
+// Women from the whole city run to see his hammer. One of them is his mum. They change nothing in the fight.
+function fanClub(x, y, r) {
+  const n = reducedMotion ? 4 : 9, a0 = rand(0, TAU);
+  for (let i = 0; i < n; i++) {
+    const a = a0 + i * TAU / n + rand(-0.12, 0.12), d = r + rand(34, 62);
+    state.fx.push({ type: 'fan', x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, a, life: 3.4, t: -rand(0, 0.25), look: i, seed: rand(0, 9) });
+  }
+  if (state.mode === 'play') state.fx.push({ type: 'say', x: x + Math.cos(a0) * (r + 48), y: y + Math.sin(a0) * (r + 48), text: pick(['That is my son!', 'Ilya! Wear a jacket!', 'He is still single, ladies!']), life: 2.2, t: -0.7 });
+}
 // Some heroes like to talk. A speech bubble stays above them for a moment. when: an ability (0-3), 'kill', 'fall' or 'back'
 function quip(h, when) {
   const list = h.def.quips && h.def.quips[when];
@@ -607,7 +645,7 @@ function rewardHeroKill(u, killer) {
       earn(h, Math.round((i === 0 ? prize : ASSIST_GOLD) * goldMul(h)));
       if (i === 0) h.kills++; else h.assists++;
       if (mod(h, 'shell')) { addBuff(h, { id: 'shell', dur: 6, shield: h.maxHp * 0.22 }); fxRing(h.x, h.y, 90, 40, 0.4, '#d8f7ff', 6); }
-      gainStar(h);
+      gainStar(h); gainLove(h);
       if (isPerson(h)) { addFlow(h, i === 0 ? 38 : 22); h.twinCd = i === 0 ? 0 : Math.max(0, h.twinCd - 10); }
       grantXp(h, xp);
     });
@@ -789,6 +827,7 @@ function applyHit(o, u) {
   if (!u.alive) return;
   if (o.slow) addBuff(u, { id: 'slow', dur: o.slowDur, slow: o.slow });
   if (o.stun) addBuff(u, { id: 'stun', dur: o.stun, stun: true });
+  if (o.charm) charm(o.src, u, o.charm);
   if (o.src.kind === 'hero' && has(o.src, 'virus')) addBuff(u, { id: 'virus', dur: 3.05, dot: Math.min(u.maxHp * 0.04, 90) / 3, src: o.src });
 }
 function spawnLine(o) {
@@ -1044,7 +1083,8 @@ function updateHero(h, dt) {
   if (!h.alive) return;
 
   if (h.ai) aiUpdate(h, dt);
-  if (!h.alive || stunned(h)) return;
+  if (!h.alive) return;
+  if (stunned(h)) { walkInLove(h, dt); return; }
 
   if (h.dash) {
     const d = h.dash, s = d.speed * dt;
@@ -1123,7 +1163,8 @@ function updateCreep(c, dt) {
   c.atkTimer -= dt;
   c.swing = Math.max(0, c.swing - dt);
   fountainBurn(c, dt);
-  if (!c.alive || stunned(c)) return;
+  if (!c.alive) return;
+  if (stunned(c)) { walkInLove(c, dt); return; }
   if (c.type === 'warden' && state.time - c.born < 1.4) return;   // it needs a moment to stand up
   c.retarget -= dt;
   if (c.retarget <= 0 || (c.target && (!c.target.alive || c.target.invulnerable || !sees(c.team, c.target)))) {
@@ -1158,7 +1199,7 @@ function alertCamp(u, by) {
 }
 function updateNeutral(u, dt) {
   u.atkTimer -= dt; u.swing = Math.max(0, u.swing - dt);
-  if (stunned(u)) return;
+  if (stunned(u)) { walkInLove(u, dt); return; }
   const boss = u.kind === 'boss', leash = boss ? 560 : 480;
   if (u.going) {
     u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.25 * dt);
@@ -1283,6 +1324,8 @@ function updateAoes(dt) {
       if (a.style === 'rockets') { for (let k = 0; k < (a.big ? 6 : 2); k++) { const q = rand(0, TAU), d = rand(0, a.r * 0.75); fxExplode(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, a.big ? 60 : 44, col); } }
       else fxSparks(a.x, a.y, col, a.big ? 34 : 16, a.r * 2.2, 7);
       if (a.style === 'release') { for (let k = 0; k < 6; k++) { const q = k * TAU / 6, d = a.r * 0.6; fxExplode(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, 54, k % 2 ? '#45f0d0' : '#ff8fa8'); } addText(a.x, a.y - 30, 'Out now!', '#ffe3ea', 52, true); }
+      if (a.style === 'wink') state.fx.push({ type: 'hearts', x: a.x, y: a.y, r: a.r, life: 1.2, t: 0, seed: Math.floor(rand(0, 999)) });
+      if (a.style === 'hammer') { state.fx.push({ type: 'hammer', x: a.x, y: a.y, r: a.r * 0.4, life: 1.6, t: 0 }); state.fx.push({ type: 'hearts', x: a.x, y: a.y, r: a.r, life: 1.5, t: 0, seed: Math.floor(rand(0, 999)) }); fxCrack(a.x, a.y, a.r * 0.8); addText(a.x, a.y - a.r * 0.7, 'Bonk!', '#ffe3ea', 56, true); sfxAt('bonk', a); }
       if (a.style === 'haggis') fxDebris(a.x, a.y, 9, '#e89654');
       if (a.style === 'luggage') { fxDebris(a.x, a.y, 14, '#ff8fc8'); fxSmoke(a.x, a.y, 4, 80); }
       if (a.style === 'quake') { fxCrack(a.x, a.y, a.r * 0.9); fxDebris(a.x, a.y, 16, '#8a90a8'); }
@@ -1290,7 +1333,7 @@ function updateAoes(dt) {
       if (a.big) { state.shake = Math.max(state.shake, Math.abs(a.x - cam.x) < 1000 ? 0.4 : 0); shockwave(a.x, a.y, 0.8); }
       if (a.style !== 'pop') scorch(a.x, a.y, a.r * 0.7);
       if (a.big) kick(0.035, 0, a.x);
-      sfxAt(a.style === 'ice' ? 'ice' : a.style === 'pop' ? 'pop' : a.style === 'haggis' ? 'splat' : 'boom', a);
+      sfxAt(a.style === 'ice' ? 'ice' : a.style === 'pop' ? 'pop' : a.style === 'haggis' ? 'splat' : a.style === 'wink' ? 'kiss' : 'boom', a);
     }
   }
   for (let i = state.lasers.length - 1; i >= 0; i--) {

@@ -167,6 +167,7 @@ function drawTurret(u) {
   ctx.strokeStyle = rgba(c, 0.8); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(u.x, u.y, 30, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(u.life / 18, 0, 1)); ctx.stroke();
 }
 function drawStun(u) {
+  if (inLove(u)) { drawLove(u); return; }
   const t = clock();
   ctx.strokeStyle = '#ffe66d'; ctx.lineWidth = 2.5;
   for (let i = 0; i < 3; i++) { const a = t * 6 + i * TAU / 3, x = u.x + Math.cos(a) * u.r * 0.85, y = u.y - u.r * 0.9 + Math.sin(a) * 7; ctx.beginPath(); ctx.moveTo(x - 5, y - 6); ctx.lineTo(x + 2, y - 1); ctx.lineTo(x - 2, y + 1); ctx.lineTo(x + 5, y + 7); ctx.stroke(); }
@@ -252,6 +253,51 @@ function drawSpeech() {
   }
 }
 
+/* ---------- things of Ilya ---------- */
+function drawHeart(x, y, s, color, edge) {
+  ctx.beginPath(); ctx.moveTo(x, y + s); ctx.bezierCurveTo(x - s * 1.5, y - s * 0.05, x - s * 1.05, y - s * 1.1, x - s * 0.5, y - s * 0.95); ctx.quadraticCurveTo(x - s * 0.08, y - s * 0.85, x, y - s * 0.4); ctx.quadraticCurveTo(x + s * 0.08, y - s * 0.85, x + s * 0.5, y - s * 0.95); ctx.bezierCurveTo(x + s * 1.05, y - s * 1.1, x + s * 1.5, y - s * 0.05, x, y + s); ctx.closePath();
+  ctx.fillStyle = color; ctx.fill(); if (edge) { ctx.strokeStyle = INK; ctx.lineWidth = edge; ctx.stroke(); }
+}
+function drawRose(x, y, a, r) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a); line(-r * 3, 0, 0, 0, INK, 6); line(-r * 3, 0, 0, 0, '#2f9a5a', 3); shape([-r * 1.8, 0, -r * 2.1, -r * 0.8, -r * 1.2, -r * 0.35], '#3fbf72', INK, 1.5); shape([-r * 2.2, 0, -r * 2.5, r * 0.8, -r * 1.6, r * 0.35], '#3fbf72', INK, 1.5);
+  disc(0, 0, r + 2, INK); disc(0, 0, r, '#c41f3f'); disc(r * 0.12, -r * 0.1, r * 0.72, '#ff4d67'); ctx.strokeStyle = '#8f1230'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(0, 0, r * 0.42, 0.4, 4.6); ctx.stroke(); ctx.restore();
+}
+// In love: hearts fly up where other stunned units have yellow flashes.
+function drawLove(u) {
+  const t = clock();
+  glow(u.x, u.y, u.r * 2.4, '#ff5f82', 0.5);
+  for (let i = 0; i < 4; i++) { const q = (t * 0.9 + i / 4) % 1; ctx.globalAlpha = Math.sin(q * Math.PI); drawHeart(u.x + Math.sin(i * 2.3 + q * 4) * u.r * 0.9, u.y - u.r * 0.5 - q * 48, 8 + (i % 2) * 3, i % 2 ? '#ff8fa4' : '#ff4d67', 2); }
+  ctx.globalAlpha = 1;
+}
+// The Hammer of Love: a big party hammer with a heart. The middle of its head is at 0, 0, the handle goes down. R: half of the head's length
+function drawHammer(R) {
+  const lw = Math.max(1.6, R * 0.05), box = (x, y, w, h, c, q) => { ctx.beginPath(); ctx.roundRect(x * R, y * R, w * R, h * R, q * R); ctx.fillStyle = c; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke(); };
+  ctx.lineJoin = 'round';
+  box(-0.13, 0.4, 0.26, 1.75, '#a8703f', 0.06); box(-0.17, 1.62, 0.34, 0.56, '#7a2740', 0.08); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(-R * 0.07, R * 0.6, R * 0.05, R * 0.95);
+  box(-0.86, -0.52, 1.72, 1.04, '#ff4d67', 0.1); ctx.fillStyle = 'rgba(90,0,40,.28)'; ctx.fillRect(-R * 0.84, R * 0.16, R * 1.68, R * 0.33); ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillRect(-R * 0.7, -R * 0.42, R * 1.4, R * 0.1);
+  for (const s of [-1, 1]) box(s < 0 ? -1.04 : 0.78, -0.62, 0.26, 1.24, '#ffc94a', 0.07);
+  drawHeart(0, R * 0.03, R * 0.36, '#fff4f6', lw);
+}
+// A woman from his fan club. She runs to the place, jumps, and takes photos.
+function drawFan(f) {
+  if (f.t < 0) return;
+  const come = clamp(f.t / 0.5, 0, 1), k = Math.min(1, f.t * 5, (f.life - f.t) * 3), far = (1 - come) * 240, jump = come < 1 ? 0 : Math.abs(Math.sin(f.t * 7 + f.seed)) * 13, x = f.x + Math.cos(f.a) * far, y = f.y + Math.sin(f.a) * far;
+  const hair = ['#f2d27a', '#2a1a16', '#b5482a', '#6b3f24', '#ff8fd0', '#d8dbe6', '#1d1a2e', '#8a5a34', '#5fd8ff'][f.look % 9], dress = ['#7a5bff', '#ff8a3d', '#1fb8a0', '#ffd23d', '#3f7bff', '#8a6a9a', '#e0408a', '#4fbf5f', '#ff6a5a'][f.look % 9], skin = ['#f3cdb4', '#8d5a3e', '#f0c0a0', '#c98f68', '#f6d8c4'][f.look % 5];
+  ctx.save(); ctx.globalAlpha = clamp(k, 0, 1); shadow(x + 4, y + 7, 17, 13, 0.4); ctx.translate(x, y - jump); ctx.rotate(f.a + Math.PI); ctx.scale(1 + jump / 90, 1 + jump / 90);
+  const wave = Math.sin(f.t * 15 + f.seed) * 5;
+  for (const s of [-1, 1]) { line(0, s * 13, 19, s * 13 + wave * s, INK, 9); line(0, s * 13, 19, s * 13 + wave * s, skin, 5); }
+  oval(-2, 0, 11, 17, INK); oval(-2, 0, 9, 14.5, dress); oval(-9, 0, 14, 11, INK); oval(-9, 0, 12, 9, hair); disc(2, 0, 11, INK); disc(3, 0, 8.5, skin); ctx.fillStyle = hair; ctx.beginPath(); ctx.arc(1, 0, 9.5, 0.8, TAU - 0.8); ctx.fill();
+  if (f.look % 2 === 0) { ctx.fillStyle = INK; ctx.fillRect(18, 7 + wave, 8, 13); ctx.fillStyle = '#cfeaff'; ctx.fillRect(19.5, 8.5 + wave, 3, 10); } else drawHeart(26, 0, 7, '#ff4d67', 2);
+  ctx.restore();
+  if (come >= 1 && f.look % 2 === 0 && settings.flashes && !reducedMotion && Math.sin(f.t * 5 + f.seed * 3) > 0.94) glow(x - Math.cos(f.a) * 22, y - Math.sin(f.a) * 22 - jump, 46, '#ffffff', 0.9);
+}
+// After the landing the hammer jumps a little, stays for a moment, and goes back to the sky.
+function drawHammerFx(f) {
+  const q = clamp((f.t - 0.8) / (f.life - 0.8), 0, 1), z = q * q * 620, squash = f.t < 0.28 ? 1 - Math.sin(f.t / 0.28 * Math.PI) * 0.2 : 1;
+  shadow(f.x + 8, f.y + f.r * 0.5, f.r * (1.05 - q * 0.5), f.r * (0.5 - q * 0.25), 0.45 * (1 - q));
+  ctx.save(); ctx.globalAlpha = clamp((1 - q) * 3, 0, 1); ctx.translate(px(f.x, z), py(f.y, z)); ctx.rotate(-0.42 - q * 0.8); ctx.scale(2 - squash, squash); drawHammer(f.r); ctx.restore();
+}
+
 // A passenger plane from above. It looks to the right. s: half of its length. flat: only one color, for the shadow.
 function planeShape(s, body, trim, flat) {
   const wing = k => [s * 0.34, k * s * 0.08, -s * 0.16, k * s * 0.86, -s * 0.33, k * s * 0.86, -s * 0.12, k * s * 0.08], tail = k => [-s * 0.7, k * s * 0.05, -s * 0.92, k * s * 0.33, -s * 1.03, k * s * 0.33, -s * 0.94, k * s * 0.03];
@@ -296,9 +342,9 @@ function heroFigure(id, L, r, o) {
   if (o.car) drawCar(r, L);
   else for (const s of [-1, 1]) { oval(step * s * r * 0.42, s * r * 0.36, r * 0.34, r * 0.19, INK); oval(step * s * r * 0.42 + r * 0.04, s * r * 0.36, r * 0.24, r * 0.12, '#2c3350'); }
   // coat or cape behind the body
-  const w1 = Math.sin(time * 5 + (o.moving ? o.walk * 0.05 : 0)) * r * (o.moving ? 0.16 : 0.05), long = id === 'guard' ? 0.75 : id === 'tech' ? 0.8 : id === 'archer' ? 0.95 : id === 'pilot' ? 0.6 : id === 'dev' ? 0.78 : 1.25, tail = o.moving ? 1.15 : 1;
+  const w1 = Math.sin(time * 5 + (o.moving ? o.walk * 0.05 : 0)) * r * (o.moving ? 0.16 : 0.05), long = id === 'guard' ? 0.75 : id === 'tech' ? 0.8 : id === 'archer' ? 0.95 : id === 'pilot' || id === 'charmer' ? 0.6 : id === 'dev' ? 0.78 : 1.25, tail = o.moving ? 1.15 : 1;
   ctx.beginPath(); ctx.moveTo(r * 0.1, -r * 0.72); ctx.quadraticCurveTo(-r * 0.6, -r * 0.8, -r * long * tail, -r * 0.5 + w1); ctx.lineTo(-r * long * tail * 0.9, w1 * 0.4); ctx.lineTo(-r * long * tail, r * 0.5 + w1); ctx.quadraticCurveTo(-r * 0.6, r * 0.8, r * 0.1, r * 0.72); ctx.closePath();
-  ctx.fillStyle = cloth; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = id === 'charmer' && !o.flash ? mix(L.armor, '#4a4038', 0.3) : cloth; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke();
   if (id === 'dev') { ctx.save(); ctx.clip(); for (let i = -4; i <= 4; i++) line(-r * 1.1, i * r * 0.2, 0, i * r * 0.2, i % 2 ? 'rgba(20,60,50,.75)' : 'rgba(255,225,150,.6)', i % 2 ? 4 : 1.4); for (let i = 1; i < 6; i++) line(-r * i * 0.17, -r, -r * i * 0.17, r, i % 2 ? 'rgba(20,60,50,.6)' : 'rgba(255,225,150,.6)', i % 2 ? 4 : 1.4); ctx.restore(); }          // a kilt, of course
   ctx.strokeStyle = rgba(acc, 0.9); ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(-r * long * tail, -r * 0.5 + w1); ctx.lineTo(-r * long * tail * 0.9, w1 * 0.4); ctx.lineTo(-r * long * tail, r * 0.5 + w1); ctx.stroke();
   ctx.save(); ctx.rotate(sway);
@@ -325,6 +371,12 @@ function heroFigure(id, L, r, o) {
   else if (id === 'tech') {
     arm(-1, 0.8, 0.12, 8); arm(1, 0.7 - hit * 0.1, 0.44, 8); shape([r * 0.4, r * 0.14, r * 1.32 - hit * 5, r * 0.14, r * 1.32 - hit * 5, r * 0.42, r * 0.4, r * 0.46], '#59512f', INK, 2.5); for (let i = 0; i < 3; i++) { ctx.fillStyle = i % 2 ? '#2a2410' : acc; ctx.fillRect(r * (0.62 + i * 0.2), r * 0.18, r * 0.11, r * 0.2); }
     shape([-r * 0.95, -r * 0.42, -r * 0.35, -r * 0.5, -r * 0.35, r * 0.5, -r * 0.95, r * 0.42], '#39332a', INK, 2.5); disc(-r * 0.66, -r * 0.2, r * 0.15, acc); disc(-r * 0.66, r * 0.2, r * 0.15, '#ff5b3d'); line(-r * 0.8, r * 0.36, -r * 1.25, r * 0.62 + w1, '#8a93b8', 1.8); disc(-r * 1.25, r * 0.62 + w1, 2.6, '#ff3b3b');
+  } else if (id === 'charmer') {           // the hammer on his back shows his hearts. He fights with a rose
+    ctx.save(); ctx.translate(-r * 0.74, -r * 0.62); ctx.rotate(-0.62); ctx.scale(0.5, 0.5); drawHammer(r); ctx.restore();
+    if (o.love >= 5) glow(-r * 0.74, -r * 0.62, r * 1.5, '#ff4d67', 0.7);
+    for (let i = 0; i < (o.love || 0); i++) { const q = Math.PI + (i - (o.love - 1) / 2) * 0.36; drawHeart(Math.cos(q) * r * 1.5, Math.sin(q) * r * 1.5, r * 0.15 * (1 + Math.sin(time * 6 + i) * 0.12), '#ff4d67', 1.6); }
+    arm(-1, 0.6, 0.62, 7.5); arm(1, 0.8 + hit * 0.45, 0.4 - hit * 0.22, 7.5);
+    drawRose(r * (1.28 + hit * 0.5), r * (0.32 - hit * 0.22), -0.25 - hit * 0.5, r * 0.2);
   }
   else if (id === 'dev') {
     arm(-1, 0.68, 0.46, 7); arm(1, 0.66 + hit * 0.55, 0.42 - hit * 0.2, 7);
@@ -346,6 +398,10 @@ function heroFigure(id, L, r, o) {
   if (id === 'medic') { ctx.fillStyle = '#1f8a63'; ctx.fillRect(-r * 0.66, -r * 0.07, r * 0.36, r * 0.14); ctx.fillRect(-r * 0.55, -r * 0.18, r * 0.14, r * 0.36); }
   if (id === 'archer') { ctx.save(); ctx.translate(-r * 0.32, r * 0.16); ctx.rotate(0.5); ctx.fillStyle = INK; ctx.fillRect(-r * 0.5, -r * 0.17, r * 0.72, r * 0.34); ctx.fillStyle = '#4a2f3c'; ctx.fillRect(-r * 0.45, -r * 0.12, r * 0.62, r * 0.24); for (const k of [-0.08, 0, 0.08]) line(-r * 0.5, r * k, -r * 0.72, r * k * 1.6, acc, 2.4); ctx.restore(); }
   if (id === 'dev') { oval(-r * 0.3, 0, r * 0.3, r * 0.46, INK); oval(-r * 0.3, 0, r * 0.24, r * 0.4, mix(L.armor, '#8c9ad0', 0.2)); oval(-r * 0.22, 0, r * 0.15, r * 0.3, cloth); for (const s of [-1, 1]) line(r * 0.22, s * r * 0.2, r * 0.42, s * r * 0.27, '#e9edf8', 2.4); }          // the hood
+  if (id === 'charmer') {                     // the black shirt, the hood with its strings, and the strap of the bag
+    oval(r * 0.2, 0, r * 0.17, r * 0.3, cloth); line(-r * 0.36, -r * 0.6, r * 0.16, r * 0.62, INK, 7); line(-r * 0.36, -r * 0.6, r * 0.16, r * 0.62, '#2b2d3c', 3.6);
+    oval(-r * 0.3, 0, r * 0.3, r * 0.48, INK); oval(-r * 0.3, 0, r * 0.25, r * 0.42, o.flash ? '#fff' : mix(L.armor, '#ffffff', 0.2)); oval(-r * 0.24, 0, r * 0.15, r * 0.3, mix(L.armor, '#2a2430', 0.45)); for (const s of [-1, 1]) line(r * 0.24, s * r * 0.17, r * 0.44, s * r * 0.23, '#fffaf0', 2.4);
+  }
   // head
   const hx = r * 0.1, hr = r * 0.36;
   disc(hx, 0, hr + 2.5, INK);
@@ -361,6 +417,12 @@ function heroFigure(id, L, r, o) {
     if (id === 'guard') { disc(hx - 1, 0, hr * 0.98, o.flash ? '#fff' : mix(L.armor, '#8c9ad0', 0.16)); ctx.fillStyle = acc; ctx.fillRect(hx - hr, -2, hr * 1.5, 4); }
     if (id === 'tech') { ctx.strokeStyle = '#5a4a24'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(hx, 0, hr * 0.96, -1.5, 1.5); ctx.stroke(); }
     if (id === 'medic') { disc(hx - hr * 0.95, 0, hr * 0.46, INK); disc(hx - hr * 0.95, 0, hr * 0.36, L.hair); }
+  }
+  if (id === 'charmer') {      // messy hair and one white earbud
+    ctx.fillStyle = o.flash ? '#fff' : L.hair; for (let i = 0; i < 9; i++) { const a = 1.0 + i * (TAU - 2) / 8, q = i % 2 ? 1.17 : 1.1; ctx.beginPath(); ctx.moveTo(hx + Math.cos(a - 0.3) * hr, Math.sin(a - 0.3) * hr); ctx.lineTo(hx + Math.cos(a + 0.12) * hr * q, Math.sin(a + 0.12) * hr * q); ctx.lineTo(hx + Math.cos(a + 0.34) * hr, Math.sin(a + 0.34) * hr); ctx.fill(); }
+    ctx.strokeStyle = o.flash ? '#fff' : mix(L.hair, '#ffffff', 0.25); ctx.lineWidth = hr * 0.14; ctx.lineCap = 'round'; for (const k of [-0.46, -0.08, 0.3]) { ctx.beginPath(); ctx.moveTo(hx - hr * 0.66, hr * (k + 0.2)); ctx.quadraticCurveTo(hx - hr * 0.1, hr * (k - 0.06), hx + hr * 0.4, hr * (k + 0.14)); ctx.stroke(); }
+    oval(hx + hr * 0.2, hr * 0.98, hr * 0.3, hr * 0.17, INK, 0.4); oval(hx + hr * 0.2, hr * 0.98, hr * 0.22, hr * 0.11, '#ffffff', 0.4);
+    ctx.restore(); return;
   }
   if (id === 'dev') {          // wild hair and black glasses
     ctx.fillStyle = o.flash ? '#fff' : L.hair; for (let i = 0; i < 6; i++) { const a = -1.15 + i * 0.46, q = i % 2 ? 0.86 : 1.02; ctx.beginPath(); ctx.moveTo(hx - hr * 0.3, -hr * 0.5 + i * hr * 0.2); ctx.lineTo(hx + Math.cos(a) * hr * q * 0.72, Math.sin(a) * hr * q); ctx.lineTo(hx - hr * 0.2, -hr * 0.3 + i * hr * 0.24); ctx.fill(); }
@@ -400,7 +462,7 @@ function drawHero(h) {
   shadow(h.x + 5 + fly * 0.12, h.y + 7 + fly * 0.2, r * 0.98, r * 0.86, fly ? 0.3 : 0.42);
   const lunge = h.swing > 0 && !h.projSpeed ? Math.sin(h.swing / 0.18 * Math.PI) * 9 : 0;
   ctx.translate(px(h.x, fly) + Math.cos(h.facing) * lunge, py(h.y, fly) - fly * 0.25 + Math.sin(h.facing) * lunge); ctx.rotate(h.facing); const s = 1.14 * (h.dash ? 1.05 : 1) * h.scale * (1 + fly / 420); ctx.scale(s, s);
-  heroFigure(h.def.id, h.look, h.def.base.r, { time, walk: h.walk, moving: h.moving || !!h.dash, car: h.def.id === 'dev' && !!h.dash, swing: h.swing, cast: state.time - (h.castAt || -9) < 0.25, flash: h.flash > 0.04, skin: h.def.skin, flip: h.id % 2 ? 1 : -1, air: fly > 0 });
+  heroFigure(h.def.id, h.look, h.def.base.r, { time, walk: h.walk, moving: h.moving || !!h.dash, car: h.def.id === 'dev' && !!h.dash, swing: h.swing, cast: state.time - (h.castAt || -9) < 0.25, flash: h.flash > 0.04, skin: h.def.skin, flip: h.id % 2 ? 1 : -1, air: fly > 0, love: h.def.id === 'charmer' ? loveOf(h) : 0 });
   ctx.restore();
   if (see === 1) {
     glow(h.x + Math.cos(h.facing) * r * 0.45, h.y + Math.sin(h.facing) * r * 0.45, r * 0.75, h.look.visor, 0.3);
@@ -435,6 +497,11 @@ function drawPowers() {
 function drawProjectiles() {
   ctx.lineCap = 'round';
   for (const p of state.projectiles) {
+    if (p.type === 'homing' && p.look === 'charmer') {      // a flying rose
+      const a = p.a || 0; ctx.globalCompositeOperation = 'lighter'; line(p.x - Math.cos(a) * 46, p.y - Math.sin(a) * 46, p.x, p.y, rgba(p.color, 0.35), 9); ctx.globalCompositeOperation = 'source-over';
+      drawRose(p.x, p.y, a, p.crit ? 11 : 8); glow(p.x, p.y, 32, p.color, 0.5);
+      continue;
+    }
     if (p.type === 'homing' && p.look === 'dev') {          // a flying game disc
       const q = clock() * 16 + p.x * 0.02, R = p.crit ? 15 : 11, a = p.a || 0;
       ctx.globalCompositeOperation = 'lighter'; line(p.x - Math.cos(a) * 44, p.y - Math.sin(a) * 44, p.x, p.y, rgba(p.color, 0.4), 9); ctx.globalCompositeOperation = 'source-over';
@@ -456,6 +523,9 @@ function drawProjectiles() {
     } else if (s === 'bolt') {
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.traveled * 0.03); for (let i = 0; i < 3; i++) { ctx.rotate(TAU / 6); shape([0, -26, 7, 0, 0, 26, -7, 0], i ? '#bfefff' : '#ffffff', '#4fd2ff', 1.5); } ctx.restore();
       glow(p.x, p.y, 80, p.color, 0.9); glow(p.x - p.dx * 34, p.y - p.dy * 34, 50, p.color, 0.5); glow(p.x - p.dx * 62, p.y - p.dy * 62, 34, p.color, 0.3);
+    } else if (s === 'heart') {               // a speech bubble with a heart: it hurts to hear it
+      for (let i = 1; i < 4; i++) { ctx.globalAlpha = 0.7 - i * 0.18; drawHeart(p.x - p.dx * i * 34 + Math.sin(clock() * 12 + i * 2) * 8 * -p.dy, p.y - p.dy * i * 34 + Math.sin(clock() * 12 + i * 2) * 8 * p.dx, 10 - i * 2, '#ff8fa4'); } ctx.globalAlpha = 1;
+      glow(p.x, p.y, 74, p.color, 0.8); const q = 1 + Math.sin(clock() * 18) * 0.08; ctx.save(); ctx.translate(p.x, p.y); ctx.scale(q, q); ctx.lineJoin = 'round'; shape([-28, -22, 28, -22, 28, 15, 2, 15, -12, 29, -9, 15, -28, 15], '#ffffff', INK, 3); drawHeart(0, -3, 12, p.color); ctx.restore();
     } else if (s === 'knife') {
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(a); shape([20, 0, -8, -6, -14, 0, -8, 6], '#f1e6ff', '#7a3bd0', 2); ctx.restore(); ctx.globalCompositeOperation = 'lighter'; line(p.x - p.dx * 56, p.y - p.dy * 56, p.x, p.y, rgba(p.color, 0.5), 6); ctx.globalCompositeOperation = 'source-over'; glow(p.x, p.y, 34, p.color, 0.7);
     } else if (s === 'paper') {
@@ -481,6 +551,11 @@ function drawAoes() {
     ctx.strokeStyle = `rgba(${c},.95)`; ctx.lineWidth = 4; circle(a.x, a.y, a.r); ctx.stroke(); ctx.lineWidth = 2; ctx.setLineDash([22, 14]); ctx.lineDashOffset = time * 60; circle(a.x, a.y, a.r - 12); ctx.stroke(); ctx.setLineDash([]);
     ctx.lineWidth = 3; for (let i = 0; i < 4; i++) { const q = i * TAU / 4 + time * 0.8; line(a.x + Math.cos(q) * (a.r - 26), a.y + Math.sin(q) * (a.r - 26), a.x + Math.cos(q) * (a.r + 12), a.y + Math.sin(q) * (a.r + 12), `rgba(${c},.95)`, 4); }
     if (a.style === 'rockets') { const R = seeded(a.id), n = a.big ? 6 : 1; for (let i = 0; i < n; i++) { const q = R() * TAU, d = n === 1 ? 0 : R() * a.r * 0.75, x = a.x + Math.cos(q) * d, y = a.y + Math.sin(q) * d, z = (1 - k) * 900; ctx.globalCompositeOperation = 'lighter'; line(px(x, z + 130), py(y, z + 130), px(x, z), py(y, z), '#ffb070', 6); glow(px(x, z), py(y, z), 40, '#ff8a3d', 1); } }
+    if (a.style === 'wink') { ctx.globalCompositeOperation = 'source-over'; for (let i = 0; i < 9; i++) { const q = i * TAU / 9 + time * 0.9, d = a.r * (0.95 - 0.5 * k); ctx.globalAlpha = 0.35 + 0.6 * k; drawHeart(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, 8 + 6 * k, i % 2 ? '#ff8fa4' : '#ff4d67', 2); } ctx.globalAlpha = 1; drawHeart(a.x, a.y, a.r * 0.32 * k * (1 + Math.sin(time * 16) * 0.07), 'rgba(255,77,103,.6)'); }
+    if (a.style === 'hammer') {           // the hammer turns in the air and hits with its head
+      const z = (1 - k) * (1 - k) * 640, R = a.r * 0.4; ctx.globalCompositeOperation = 'source-over'; shadow(a.x + 8, a.y + R * 0.5, R * (0.35 + 0.7 * k), R * (0.2 + 0.3 * k), 0.2 + 0.3 * k);
+      ctx.save(); ctx.globalAlpha = clamp(k * 5, 0, 1); ctx.translate(px(a.x, z), py(a.y, z) - (1 - k) * 90); ctx.rotate(-0.42 + (1 - k) * (reducedMotion ? 0.5 : 5.4)); ctx.scale(1 + z / 1400, 1 + z / 1400); drawHammer(R); ctx.restore();
+    }
     if (a.style === 'haggis') { const z = (1 - k) * 420; ctx.globalCompositeOperation = 'source-over'; shadow(a.x, a.y, 12 + 24 * k, 8 + 17 * k, 0.5); drawHaggis(px(a.x, z), py(a.y, z) - (1 - k) * 60, 25, time * 8); }
     if (a.style === 'release') {          // the game loads... and stops at 99%
       const n = Math.min(99, Math.round(k / 0.62 * 99)), late = k > 0.68, w = 230; ctx.globalCompositeOperation = 'source-over';
@@ -538,6 +613,9 @@ function drawFx(under) {
       case 'cow': drawCow(f); break;
       case 'sunset': drawSunset(f); break;
       case 'palms': drawPalms(f); break;
+      case 'fan': drawFan(f); break;
+      case 'hammer': drawHammerFx(f); break;
+      case 'hearts': { const R = seeded(f.seed); for (let i = 0; i < 16; i++) { const q = R() * TAU, d = R() * f.r, s = 7 + R() * 8, h = (60 + R() * 70) * k; ctx.globalAlpha = 1 - k; drawHeart(f.x + Math.cos(q) * d, f.y + Math.sin(q) * d - h, s, i % 2 ? '#ff8fa4' : '#ff4d67', 2); } break; }
       case 'coin': { const p = state.player; if (!p) break; const x = lerp(f.x, p.x, k * k), y = lerp(f.y, p.y, k * k) - Math.sin(k * Math.PI) * 26; shape([x, y - 6, x + 5, y, x, y + 6, x - 5, y], '#ffe066'); glow(x, y, 16, '#ffe066', 0.8); break; }
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';

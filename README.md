@@ -73,6 +73,7 @@ These keys are the same for both:
 - **Otto, Drone Engineer.** Builds a turret, pulls enemies together, and calls a laser from the sky.
 - **Ed, Rockstar Dev.** A game developer from Edinburgh. Throws a hot haggis, drives a car that is not his, and releases a very big game, a little late. He also has a secret. Listen to what he says.
 - **Efim, Sky Pilot.** Flies over walls, drops lost luggage on enemies, and calls a big plane that flies low over the street.
+- **Ilya, Certified Charmer.** Attacks with roses and terrible pick-up lines. After his wink, enemies fall in love and walk to him. Every success puts a heart on his hammer, and his best weapon is the giant Hammer of Love, which falls from the sky.
 
 Before a match you also choose one of five gadgets (for example a short jump or a shield) and a paint job.
 

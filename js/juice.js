@@ -113,7 +113,7 @@ function drawTwin(u) {
   const figure = (dx, alpha, add) => {
     ctx.save(); ctx.globalAlpha = alpha * (wait ? 0.4 : 1); if (add) ctx.globalCompositeOperation = 'lighter';
     ctx.translate(px(u.x, fly) + dx, py(u.y, fly) - fly * 0.25); ctx.rotate(u.facing); ctx.scale(1.14 * u.scale, 1.14 * u.scale);
-    heroFigure(u.def.id, TWIN_LOOKS[u.team], r / u.scale * (u.scale > 1 ? 1.1 : 1), { time, walk: u.walk, moving: u.moving, car: u.def.id === 'dev' && !!u.dash, swing: u.swing, cast: state.time - (u.castAt || -9) < 0.25, flash: u.flash > 0.04, skin: t.light, flip: u.id % 2 ? 1 : -1, air: fly > 0 });
+    heroFigure(u.def.id, TWIN_LOOKS[u.team], r / u.scale * (u.scale > 1 ? 1.1 : 1), { time, walk: u.walk, moving: u.moving, car: u.def.id === 'dev' && !!u.dash, swing: u.swing, cast: state.time - (u.castAt || -9) < 0.25, flash: u.flash > 0.04, skin: t.light, flip: u.id % 2 ? 1 : -1, air: fly > 0, love: u.def.id === 'charmer' ? loveOf(u.owner) : 0 });
     ctx.restore();
   };
   const slip = reducedMotion ? 0 : Math.sin(time * 9 + u.id) > 0.8 ? rand(-9, 9) : 0;

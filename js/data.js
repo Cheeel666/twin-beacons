@@ -699,6 +699,60 @@ const HEROES = {
         } },
     ],
   },
+  charmer: {
+    id: 'charmer', name: 'Ilya', title: 'Certified Charmer', role: 'ranged', color: '#ff4d67', skin: '#efc3ab',
+    look: { armor: '#d8cdbb', cloth: '#17171e', accent: '#ff4d67', hair: '#3d2b20', visor: '#a9cfe2' },
+    blurb: 'Women love him. Enemies feel his hammer of love.', tag: 'Charm and chaos', bars: [3, 2, 5, 3],
+    base: { hp: 640, hpL: 87, mana: 350, manaL: 40, dmg: 57, dmgL: 4.2, atkCd: 0.9, range: 475, speed: 336, r: 28, projSpeed: 1100 },
+    build: ['phase', 'cascade', 'overmind', 'sprint', 'virus', 'second'], gadget: 'barrier',
+    passive: { name: 'Full of Love', icon: 'heart', desc: () => 'Kills, assists and charmed heroes put hearts on your hammer (up to 5). Each: +3% damage, until you fall.' },
+    quips: {
+      0: ['Are you Wi-Fi? I feel a connection.', 'Are you a tower? I am falling for you.', 'Do you have a map? I am lost in your eyes.', 'Is it hot here, or is it me? It is me.'],
+      1: ['Smooth.', 'I practiced this in my kitchen.', 'Look at the feet. And the hair.'],
+      2: ['Do not look into my eyes. Too late.', 'It is a gift. And a problem.', 'One at a time, please!'],
+      3: ['Love hurts. Look up!', 'Special delivery: one hammer of love!', 'I made it with love. And with a lot of steel.'],
+      kill: ['It is not you. It is me.', 'I will call you. Maybe.', 'You will miss me.'],
+      fall: ['Not the hair…', 'Tell my mirror… I love it…', 'At least I fell handsome…'],
+      back: ['Did you miss me? Of course.', 'Sorry, I was fixing my hair.', 'I am back. You may clap now.'],
+    },
+    abilities: [
+      { name: 'Pick-up Line', icon: 'pickup', cd: 5.5, mana: 40, unlock: 1,
+        ai: { kind: 'line', range: 820, speed: 1150, radius: 26, cc: true },
+        desc: h => `Say something terrible. The first enemy who hears it takes ${spellDmg(h, 86, 18)} damage and is slowed.`,
+        cast(h, ax, ay) {
+          const d = aimDir(h, ax, ay);
+          spawnLine({ src: h, x: h.x, y: h.y, dx: d.x, dy: d.y, speed: 1150, range: 820, radius: 26, dmg: spellDmg(h, 86, 18), slow: 0.35, slowDur: 1.5, style: 'heart', color: '#ff4d67' });
+          sfxAt('kiss', h);
+        } },
+      { name: 'Moonwalk', icon: 'moonwalk', cd: 11, mana: 35, unlock: 2,
+        ai: { kind: 'dash', range: 380 },
+        desc: () => 'Slide backwards toward the pointer, also through walls. Then you attack 45% faster for 4 seconds.',
+        cast(h, ax, ay) {
+          const d = aimDir(h, ax, ay), len = clamp(d.len, 180, 380);
+          startDash(h, d.x, d.y, len, len / 1150, null);
+          h.facing = Math.atan2(-d.y, -d.x);          // he looks the other way, of course
+          addBuff(h, { id: 'smooth', dur: 4, atkSpeed: 0.45 });
+          sfxAt('slide', h);
+        } },
+      { name: 'The Wink', icon: 'wink', cd: 12, mana: 60, unlock: 3,
+        ai: { kind: 'aoeTarget', range: 640, radius: 160, delay: 0.55, cc: true },
+        desc: h => `Wink at an area. Enemies take ${spellDmg(h, 70, 14)} damage, fall in love, and only walk to you for 1.2 seconds.`,
+        cast(h, ax, ay) {
+          const p = clampAim(h, ax, ay, 640);
+          spawnAoe({ src: h, x: p.x, y: p.y, r: 160, delay: 0.55, dmg: spellDmg(h, 70, 14), charm: 1.2, color: '255,95,130', style: 'wink' });
+          sfxAt('whistle', h);
+        } },
+      { name: 'Hammer of Love', icon: 'hammer', cd: 58, mana: 100, unlock: 6, ult: true,
+        ai: { kind: 'aoeTarget', range: 780, radius: 270, delay: 1.05, cc: true },
+        desc: h => `A giant hammer falls from the sky. It deals ${spellDmg(h, 200, 36)} damage and stuns for 1 second. Your fans love it.`,
+        cast(h, ax, ay) {
+          const p = clampAim(h, ax, ay, 780);
+          spawnAoe({ src: h, x: p.x, y: p.y, r: 270, delay: 1.05, dmg: spellDmg(h, 200, 36), stun: 1, color: '255,95,130', big: true, style: 'hammer' });
+          fanClub(p.x, p.y, 270);
+          sfxAt('charge', h);
+        } },
+    ],
+  },
 };
 const HERO_IDS = Object.keys(HEROES);
 const KEYS = ['Q', 'W', 'E', 'R'];
