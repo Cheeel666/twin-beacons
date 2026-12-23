@@ -1,0 +1,155 @@
+'use strict';
+/* =====================================================================
+   Sound and music. Everything is made by a small synth in the browser, there are no sound files.
+   ===================================================================== */
+const settings = Object.assign({ quality: 'auto', music: 0.5, sfx: 0.8, shake: true, flashes: true, instant: false }, store.get('settings', {}));
+const audio = { ctx: null, last: {}, muted: store.get('muted', false) === true };
+
+function initAudio() {
+  if (audio.ctx) { if (audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {}); return; }
+  try {
+    const c = audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.connect(c.destination);
+    audio.master = c.createGain(); audio.master.connect(comp);
+    audio.sfx = c.createGain(); audio.sfx.connect(audio.master);
+    audio.music = c.createGain(); audio.filter = c.createBiquadFilter(); audio.filter.type = 'lowpass'; audio.filter.frequency.value = 9000; audio.music.connect(audio.filter); audio.filter.connect(audio.master);
+    audio.duck = c.createGain(); audio.duck.connect(audio.music);
+    // white noise and an echo of a big empty street
+    audio.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    const n = audio.noise.getChannelData(0); for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
+    const len = Math.floor(c.sampleRate * 1.7), ir = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
+    audio.room = c.createConvolver(); audio.room.buffer = ir; const wet = c.createGain(); wet.gain.value = 0.32; audio.room.connect(wet); wet.connect(audio.master);
+    audio.layers = {};
+    for (const k of ['pad', 'bass', 'drums', 'arp', 'lead']) { const g = c.createGain(); g.gain.value = 0; g.connect(k === 'drums' ? audio.music : audio.duck); audio.layers[k] = g; }
+    const delay = c.createDelay(1), fb = c.createGain(), send = c.createGain(); delay.delayTime.value = 60 / BPM * 0.75; fb.gain.value = 0.38; send.gain.value = 0.4; audio.layers.arp.connect(send); audio.layers.lead.connect(send); send.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(audio.duck);
+    audio.step = 0; audio.next = c.currentTime + 0.1;
+    setInterval(musicTick, 40);
+    applyVolume();
+  } catch (e) { audio.ctx = null; }
+}
+function applyVolume() {
+  if (!audio.ctx) return;
+  const t = audio.ctx.currentTime;
+  audio.master.gain.setTargetAtTime(audio.muted ? 0 : 0.8, t, 0.05); audio.sfx.gain.setTargetAtTime(settings.sfx * 0.6, t, 0.05); audio.music.gain.setTargetAtTime(settings.music * 0.55, t, 0.1);
+}
+function setMuted(m) { audio.muted = m; store.set('muted', m); applyVolume(); }
+
+/* ---------- building blocks ---------- */
+let sfxPan = 0, sfxGain = 1;
+function out(vol, wet) {
+  const c = audio.ctx, g = c.createGain(); g.gain.value = 0; let last = g;
+  if (c.createStereoPanner && sfxPan) { const p = c.createStereoPanner(); p.pan.value = sfxPan; g.connect(p); last = p; }
+  last.connect(audio.sfx); if (wet) { const w = c.createGain(); w.gain.value = wet; last.connect(w); w.connect(audio.room); }
+  return g;
+}
+function env(g, t, vol, attack, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol * sfxGain, t + attack); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); }
+function tone(freq, dur, type, vol, slideTo, delay, o = {}) {
+  const c = audio.ctx, t = c.currentTime + (delay || 0), s = c.createOscillator(), g = out(vol, o.wet);
+  s.type = type; s.frequency.setValueAtTime(freq, t); if (slideTo) s.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  let node = s;
+  if (o.lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(o.lp, t); if (o.lpTo) f.frequency.exponentialRampToValueAtTime(o.lpTo, t + dur); f.Q.value = o.q || 4; s.connect(f); node = f; }
+  node.connect(g); env(g, t, vol, o.attack || 0.004, dur); s.start(t); s.stop(t + dur + 0.05);
+}
+function hiss(dur, vol, freq, to, delay, o = {}) {
+  const c = audio.ctx, t = c.currentTime + (delay || 0), s = c.createBufferSource(), f = c.createBiquadFilter(), g = out(vol, o.wet);
+  s.buffer = audio.noise; s.loop = true; f.type = o.type || 'bandpass'; f.Q.value = o.q || 1; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  s.connect(f); f.connect(g); env(g, t, vol, o.attack || 0.003, dur); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
+}
+const boomSound = k => { tone(120, 0.5 * k, 'sine', 0.75, 30, 0, { wet: 0.4 }); tone(70, 0.4 * k, 'square', 0.2, 28, 0, { lp: 400 }); hiss(0.5 * k, 0.5, 1800, 120, 0, { type: 'lowpass', wet: 0.6 }); };
+const SFX = {
+  shoot: () => { tone(880, 0.09, 'square', 0.12, 220, 0, { lp: 3000 }); hiss(0.05, 0.1, 4000); },
+  bow: () => { tone(1300, 0.1, 'sawtooth', 0.1, 260, 0, { lp: 3800 }); hiss(0.07, 0.14, 5200, 1800); },
+  pew: () => tone(1500, 0.06, 'square', 0.05, 500, 0, { lp: 3500 }),
+  hit: () => { hiss(0.08, 0.32, 900, 300, 0, { type: 'lowpass' }); tone(180, 0.09, 'square', 0.2, 60, 0, { lp: 900 }); },
+  slice: () => { hiss(0.13, 0.26, 2600, 7600, 0, { q: 2.5 }); tone(2400, 0.08, 'triangle', 0.05, 900); },
+  crit: () => { hiss(0.14, 0.4, 3000, 600); tone(320, 0.16, 'square', 0.24, 60, 0, { lp: 1600 }); tone(1900, 0.09, 'triangle', 0.12, 700); },
+  rail: () => { tone(2200, 0.22, 'sawtooth', 0.16, 140, 0, { lp: 5000, lpTo: 400, wet: 0.4 }); hiss(0.16, 0.22, 6000, 900); },
+  cast: () => { tone(300, 0.24, 'sawtooth', 0.14, 1100, 0, { lp: 1400, lpTo: 4200, wet: 0.4 }); tone(600, 0.2, 'triangle', 0.1, 1500, 0.03); },
+  charge: () => { tone(90, 0.7, 'sawtooth', 0.2, 520, 0, { lp: 500, lpTo: 3200, attack: 0.3, wet: 0.4 }); },
+  throw: () => { hiss(0.16, 0.2, 900, 2600); tone(420, 0.12, 'square', 0.07, 760, 0, { lp: 1800 }); },
+  dash: () => hiss(0.24, 0.42, 700, 4200, 0, { q: 1.4, wet: 0.3 }),
+  buff: () => { tone(440, 0.16, 'triangle', 0.18, 660, 0, { wet: 0.4 }); tone(660, 0.22, 'triangle', 0.16, 990, 0.07, { wet: 0.4 }); },
+  bigheal: () => [440, 554, 659, 880].forEach((f, i) => tone(f, 0.6, 'triangle', 0.15, f * 1.01, i * 0.06, { wet: 0.8 })),
+  cloak: () => { tone(900, 0.5, 'sine', 0.16, 110, 0, { wet: 0.8 }); hiss(0.45, 0.14, 5000, 500, 0, { q: 3 }); },
+  execute: () => { hiss(0.2, 0.4, 7000, 1200, 0, { wet: 0.5 }); tone(1100, 0.3, 'sawtooth', 0.22, 70, 0.05, { lp: 3000, wet: 0.5 }); boomSound(0.6); },
+  zap: () => { for (let i = 0; i < 4; i++) { tone(1800 - i * 260, 0.07, 'sawtooth', 0.12, 300, i * 0.045, { lp: 5200 }); hiss(0.05, 0.22, 5200 - i * 700, null, i * 0.045, { q: 2 }); } },
+  ice: () => { [1760, 2349, 3136].forEach((f, i) => tone(f, 0.22, 'triangle', 0.1, f * 0.7, i * 0.03, { wet: 0.7 })); hiss(0.24, 0.26, 6000, 1500); },
+  wave: () => { hiss(0.9, 0.5, 400, 1800, 0, { type: 'lowpass', attack: 0.1, wet: 0.6 }); tone(80, 0.8, 'sine', 0.4, 45); },
+  laser: () => { tone(60, 3.9, 'sawtooth', 0.24, 85, 0.35, { lp: 700, attack: 0.3, wet: 0.5 }); tone(1500, 0.45, 'sine', 0.16, 180); hiss(3.4, 0.17, 1700, 900, 0.5, { attack: 0.2 }); },
+  build: () => { [500, 700, 950].forEach((f, i) => tone(f, 0.07, 'square', 0.1, null, i * 0.07, { lp: 2600 })); hiss(0.1, 0.2, 2500, null, 0.2); },
+  boom: () => boomSound(0.7), boom2: () => { boomSound(1.5); hiss(1.5, 0.3, 500, 60, 0.1, { type: 'lowpass', wet: 0.9 }); }, stomp: () => { tone(90, 0.24, 'sine', 0.55, 32); hiss(0.14, 0.3, 600, 150, 0, { type: 'lowpass' }); },
+  pop: () => { hiss(0.13, 0.16, 1500, 280); tone(300, 0.1, 'square', 0.07, 70, 0, { lp: 1200 }); },
+  tower: () => { tone(420, 0.2, 'sawtooth', 0.17, 75, 0, { lp: 2400, wet: 0.3 }); hiss(0.1, 0.18, 2200, 500); },
+  hurt: () => { tone(150, 0.12, 'square', 0.16, 70, 0, { lp: 700 }); },
+  coin: () => { tone(1320, 0.07, 'square', 0.07, null, 0, { lp: 5000 }); tone(1980, 0.13, 'square', 0.07, null, 0.055, { lp: 5000 }); },
+  buy: () => { [880, 1175, 1760].forEach((f, i) => tone(f, 0.12, 'square', 0.08, null, i * 0.06, { lp: 4500, wet: 0.2 })); }, click: () => tone(1100, 0.035, 'square', 0.07, 700, 0, { lp: 3000 }), hoverTick: () => tone(1700, 0.02, 'square', 0.025),
+  deny: () => { tone(170, 0.09, 'square', 0.12, null, 0, { lp: 900 }); tone(130, 0.13, 'square', 0.12, null, 0.09, { lp: 900 }); },
+  level: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.24, 'sawtooth', 0.12, null, i * 0.07, { lp: 3200, wet: 0.5 })),
+  power: () => [392, 587, 784, 1175].forEach((f, i) => tone(f, 0.16, 'square', 0.09, null, i * 0.045, { lp: 3400, wet: 0.4 })),
+  stim: () => { hiss(0.14, 0.26, 3800, 900); tone(520, 0.3, 'triangle', 0.16, 1040, 0.08); }, gadget: () => { tone(200, 0.2, 'sawtooth', 0.18, 1500, 0, { lp: 4000, wet: 0.5 }); hiss(0.18, 0.2, 1500, 6000); },
+  kill: () => { boomSound(0.5); [392, 523, 784].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.15, null, 0.06 + i * 0.08, { lp: 3600, wet: 0.6 })); },
+  lose: () => { tone(294, 0.4, 'sawtooth', 0.17, 147, 0, { lp: 1600, wet: 0.6 }); tone(147, 0.8, 'sawtooth', 0.17, 60, 0.22, { lp: 1200, lpTo: 200, wet: 0.6 }); }, revive: () => { tone(80, 0.5, 'sine', 0.5, 320); tone(523, 0.5, 'triangle', 0.18, 1047, 0.12, { wet: 0.7 }); }, recall: () => tone(240, 0.5, 'sine', 0.2, 960, 0, { wet: 0.7 }),
+  alarm: () => { for (let i = 0; i < 3; i++) { tone(587, 0.2, 'square', 0.12, null, i * 0.42, { lp: 1900, wet: 0.5 }); tone(440, 0.2, 'square', 0.12, null, i * 0.42 + 0.21, { lp: 1900, wet: 0.5 }); } },
+  powerdown: () => { tone(420, 1.6, 'sawtooth', 0.26, 28, 0, { lp: 2600, lpTo: 90, wet: 0.6 }); hiss(0.4, 0.3, 3000, 200); }, powerup: () => tone(50, 0.9, 'sawtooth', 0.2, 440, 0, { lp: 200, lpTo: 3200, attack: 0.2, wet: 0.5 }),
+  announce: () => { tone(98, 0.7, 'sawtooth', 0.26, 96, 0, { lp: 1800, lpTo: 200, wet: 0.7 }); tone(147, 0.7, 'sawtooth', 0.18, 146, 0, { lp: 1800, lpTo: 200, wet: 0.7 }); hiss(0.3, 0.2, 7000, 900); },
+  win: () => [[392, 0], [494, 0.14], [587, 0.28], [784, 0.42], [988, 0.62]].forEach(([f, d]) => { tone(f, 0.9, 'sawtooth', 0.14, null, d, { lp: 3600, wet: 0.8 }); tone(f / 2, 0.9, 'triangle', 0.14, null, d); }),
+};
+const QUIET = { hit: 90, shoot: 60, bow: 60, pew: 80, tower: 90, pop: 60, slice: 70, hurt: 140, stomp: 200, boom: 80 };
+function sfx(name) {
+  if (!audio.ctx || audio.muted || settings.sfx <= 0 || (state.mode !== 'play' && !['click', 'hoverTick', 'win', 'lose'].includes(name))) return;
+  const now = performance.now();
+  if (now - (audio.last[name] || 0) < (QUIET[name] || 45)) return;
+  audio.last[name] = now;
+  try { SFX[name](); } catch (e) { /* sound is optional */ }
+}
+// Sound from a place in the city: quieter when it is far, and from the left or the right.
+function sfxAt(name, pos) {
+  const d = Math.abs(pos.x - cam.x) / (view.w / 2);
+  if (d > 1.25) return;
+  sfxPan = clamp((pos.x - cam.x) / (view.w / 2), -1, 1) * 0.7; sfxGain = clamp(1.15 - d * 0.75, 0.15, 1);
+  sfx(name);
+  sfxPan = 0; sfxGain = 1;
+}
+
+/* =====================================================================
+   Music: five layers in D minor. More layers play when the match gets hot.
+   ===================================================================== */
+const BPM = 102;
+const CHORDS = [[38, 'm'], [38, 'm'], [34, 'M'], [36, 'M'], [38, 'm'], [41, 'M'], [31, 'm'], [33, 'M']];     // Dm Dm Bb C | Dm F Gm A
+const hz = n => 440 * Math.pow(2, (n - 69) / 12);
+const music = { mood: 0 };        // 0 menu, 1 calm, 2 fight, 3 very hot
+const MOODS = [{ pad: 0.5, bass: 0.12, drums: 0, arp: 0.32, lead: 0 }, { pad: 0.42, bass: 0.5, drums: 0.36, arp: 0.2, lead: 0 }, { pad: 0.3, bass: 0.72, drums: 0.82, arp: 0.36, lead: 0.12 }, { pad: 0.34, bass: 0.82, drums: 1, arp: 0.42, lead: 0.36 }];
+function voice(layer, freq, t, dur, type, vol, lp, lpTo, detune) {
+  const c = audio.ctx, s = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+  s.type = type; s.frequency.value = freq; if (detune) s.detune.value = detune; f.type = 'lowpass'; f.Q.value = 5; f.frequency.setValueAtTime(lp, t); f.frequency.exponentialRampToValueAtTime(lpTo || lp, t + dur);
+  const a = layer === 'pad' ? dur * 0.3 : 0.006; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + a); g.gain.setValueAtTime(vol, t + Math.max(a, dur * 0.4)); g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+  s.connect(f); f.connect(g); g.connect(audio.layers[layer]); s.start(t); s.stop(t + dur + 0.03);
+}
+function drum(kind, t, vol) {
+  const c = audio.ctx, g = c.createGain(); g.connect(audio.layers.drums);
+  if (kind === 'kick') { const s = c.createOscillator(); s.frequency.setValueAtTime(150, t); s.frequency.exponentialRampToValueAtTime(42, t + 0.12); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); s.connect(g); s.start(t); s.stop(t + 0.32); return; }
+  const s = c.createBufferSource(), f = c.createBiquadFilter(), d = kind === 'snare' ? 0.2 : kind === 'open' ? 0.16 : 0.045; s.buffer = audio.noise; f.type = kind === 'snare' ? 'bandpass' : 'highpass'; f.frequency.value = kind === 'snare' ? 1900 : 7600; f.Q.value = 0.7;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); s.connect(f); f.connect(g); if (kind === 'snare') g.connect(audio.room); s.start(t, Math.random() * 0.4); s.stop(t + d + 0.02);
+}
+const LEAD = [74, 0, 0, 77, 0, 0, 76, 0, 72, 0, 0, 0, 69, 0, 72, 0, 74, 0, 0, 0, 0, 0, 0, 0, 81, 0, 79, 0, 77, 0, 76, 0];
+function musicTick() {
+  const c = audio.ctx;
+  if (!c || c.state !== 'running') return;
+  const now = c.currentTime, L = MOODS[music.mood], beat = 60 / BPM, s16 = beat / 4;
+  for (const k in L) audio.layers[k].gain.setTargetAtTime(L[k], now, 0.9);
+  audio.filter.frequency.setTargetAtTime(state.mode === 'play' && (isBlackout() || ui.paused || (state.player && !state.player.alive)) ? 420 : 9000, now, 0.35);
+  if (audio.next < now - 0.4) audio.next = now + 0.05;          // the tab was asleep
+  if (audio.muted || settings.music <= 0) { audio.next = now + 0.05; return; }
+  while (audio.next < now + 0.14) {
+    const i = audio.step, t = audio.next, s = i % 16, [root, q] = CHORDS[Math.floor(i / 16) % CHORDS.length], third = q === 'm' ? 3 : 4, chord = [root + 12, root + 12 + third, root + 19, root + 24, root + 24 + third];
+    if (s === 0) for (const [k, n] of chord.slice(0, 4).entries()) { voice('pad', hz(n + 12), t, beat * 4.1, 'sawtooth', 0.05, 500, 1300, k % 2 ? 7 : -7); voice('pad', hz(n + 12), t, beat * 4.1, 'sawtooth', 0.04, 420, 1000, k % 2 ? -9 : 9); }
+    if (s % 4 !== 0 || music.mood < 2) voice('bass', hz(root + (s === 14 ? 12 : s === 7 ? 7 : 0)), t, s16 * 0.95, 'sawtooth', s % 4 === 2 ? 0.34 : 0.24, 900 + 500 * Math.sin(i * 0.05), 160);
+    if (s % 8 === 0) voice('bass', hz(root - 12 + (root < 34 ? 12 : 0)), t, beat * 1.8, 'triangle', 0.36, 400, 200);
+    const a = [0, 2, 3, 4, 2, 3, 1, 2, 4, 3, 2, 1, 3, 2, 4, 3][s]; if (s % 2 === 0 || music.mood >= 2) voice('arp', hz(chord[a] + 24), t, s16 * 1.4, 'square', 0.075, 2600 + 1500 * Math.sin(i * 0.03), 500);
+    const n = LEAD[i % 64 < 32 ? i % 32 : 1]; if (n) voice('lead', hz(n), t, beat * 1.1, 'sawtooth', 0.12, 3200, 700, 5);
+    if (s % 4 === 0) { drum('kick', t, 0.9); if (music.mood >= 1) { audio.duck.gain.cancelScheduledValues(t); audio.duck.gain.setValueAtTime(0.5, t); audio.duck.gain.linearRampToValueAtTime(1, t + beat * 0.7); } }
+    if (s === 4 || s === 12) drum('snare', t, 0.5); if (s % 2 === 0) drum('hat', t, s % 4 === 2 ? 0.22 : 0.1); if (s === 10 && i % 32 > 16) drum('open', t, 0.16); if (music.mood >= 2 && s % 2) drum('hat', t, 0.06);
+    audio.step++; audio.next += s16;
+  }
+}
