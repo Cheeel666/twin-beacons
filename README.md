@@ -1,6 +1,8 @@
 # Twin Beacons
 
-A cyberpunk battle-arena game (MOBA) that you play in the browser. One road, two crews, one rainy neon city. Play 1v1 against one computer hero, or 3v3 with two teammates: computer heroes or your friends. Break the towers and destroy the enemy Beacon before yours goes dark.
+A cyberpunk battle-arena game (MOBA) that you play in the browser. One road, two crews, one rainy neon city. Play alone, or in one team with one or two friends. Break the towers and destroy the enemy Beacon before yours goes dark.
+
+**The special thing: you have a Twin.** Press Space, and a copy of you does your last 5 seconds again: the same steps, attacks and abilities. Press Space again, and you change places with it. It explodes where you stood. So you can attack from two sides, trick an enemy, or save yourself.
 
 **[Play it here](https://temasarkisov.github.io/twin-beacons/)**
 
@@ -24,7 +26,9 @@ Good to know:
 
 - The match runs in the host's browser. If the host closes the page, the match ends for everybody. Using another tab is fine.
 - If a friend leaves, a bot plays their hero. The friend can open the same link again and come back.
-- The menu does not pause a match with friends.
+- The host chooses **3v3** or **Rush**. Night Shift and 1v1 are only for one player.
+- Everybody has their own Twin, mods and Flow.
+- The menu does not pause a match with friends. There is also no slow motion, and the match goes on while you choose a mod. The cards are small then, so you can still play.
 - Send a link from the online version of the game. A link from your own computer works only there.
 - The browsers connect directly to each other, so players can technically see each other's internet (IP) address. Play with people you know.
 - Some networks (offices, schools, some mobile networks and VPNs) block direct connections. Then try another network, or turn off the VPN.
@@ -33,15 +37,24 @@ The free [PeerJS](https://peerjs.com) server helps the browsers find each other,
 
 ## Controls
 
+There are two ways to play. Choose one with the **Controls** button in the menu.
+
+| Mouse | W A S D | Action |
+|---|---|---|
+| Click | W A S D | Walk |
+| Click an enemy | Hold click | Attack. With W A S D you can attack while you walk |
+| Q W E R | Q E F R | Abilities. Hold the key to aim, release it to use |
+| **Space** | **Space** | **Your Twin. Press again to change places** |
+| D | Shift | Your gadget |
+| F | C | Stim: heal yourself (2 charges, they refill at home) |
+| A, then click | | Walk and attack everything on the way |
+| S | | Stop |
+
+These keys are the same for both:
+
 | Key | Action |
 |---|---|
-| Click | Move, or attack an enemy |
-| Hold click | Keep walking toward the pointer |
-| Q W E R | Abilities. Hold the key to aim, release it to use |
-| D | Your gadget |
-| F | Stim: heal yourself (2 charges, they refill at home) |
-| A, then click | Walk and attack everything on the way |
-| S | Stop |
+| 1 2 3 | Choose a mod |
 | B | Go home (stand still for 4 seconds) |
 | P | Open or close the shop |
 | Tab | Hold to see the score table |
@@ -63,6 +76,10 @@ Before a match you also choose one of five gadgets (for example a short jump or 
 ## What happens in a match
 
 - **Drones** walk down the road for both teams. The last hit on a drone gives you credits.
+- **Your Twin** is ready again after about 26 seconds. Last hits, kills and Flow make it faster. The small tape above the keys shows what the Twin will do.
+- **Mods.** At levels 3, 7, 11 and 15 you choose one of three mods. There are 23, for example attacks that jump to a second enemy, a burning line of light behind you, or two Twins. The game almost stops while you choose.
+- **Flow** is your combo meter. Last hits, hits on heroes and close calls fill it. It has four steps: Warm, Hot, On fire and Unreal. Each step gives 10% more credits from drones, and the city lights and the music get stronger.
+- **The Night Express** is a train that crosses the middle of the road. It comes at 1:15 and then about every minute. The bells ring before it. It destroys drones and hurts heroes, so stay off the track, or stun an enemy on it.
 - **Rogue machines** stand in camps beside the road. Break them for credits. The big ones also make you stronger for 75 seconds.
 - **Power-ups** appear on the canal: speed, damage, healing or a shield.
 - **The Warden** wakes up at 3:30. Defeat this big machine, and it walks down the road and breaks towers for your team. A new one wakes up 3:30 after the last one falls.
@@ -75,17 +92,21 @@ Before a match you also choose one of five gadgets (for example a short jump or 
 - Each upgrade has a special effect.
 - Click an item in your bar to sell it for 60% of its price.
 
-## Match sizes and enemy skill
+## Match types and enemy skill
 
-- **1v1 Duel.** You against one enemy hero.
-- **3v3 Team fight.** You and two computer teammates against three enemy heroes. A kill gives 220 credits, and helping with a kill gives 110.
+- **1v1.** You against one enemy hero.
+- **3v3.** You and two computer teammates against three enemy heroes. A kill gives 220 credits, and helping with a kill gives 110.
+- **Rush.** A fast 3v3, about 6 minutes. You start at level 3, abilities are ready much sooner, and you get twice as many mods.
+- **Night Shift.** You alone against wave after wave of machines. How long can your Beacon stand? The game saves your best wave.
 - Enemy skill: Easy, Normal, Hard or Full Chrome. New to this kind of game? Start on Easy.
 
-After each match you get a grade and reputation points. Reputation opens new paint jobs. There are also 10 achievements. Your progress is saved in your browser.
+After each match you get a grade and reputation points. Reputation opens new paint jobs. There are also 16 achievements. Your progress is saved in your browser.
 
 ## Tips
 
 - A yellow health bar means one attack from you will finish this drone.
+- Use your abilities first, then press Space. The Twin uses them all again.
+- Low on health? Send your Twin away first, then change places with it.
 - Attack a tower only when your drones are near it. Each shot on you hurts more than the one before.
 - In 3v3, your teammates leave last hits to you when you are close.
 
@@ -97,12 +118,15 @@ Plain JavaScript and no build step. The only library is [PeerJS](https://github.
 |---|---|
 | `js/data.js` | All numbers and texts: heroes, items, gadgets, map, enemy skill |
 | `js/game.js` | The rules: movement, damage, drones, towers, Warden, blackout |
+| `js/twin.js` | The Twin: it remembers the last seconds and plays them again |
+| `js/street.js` | Mods, Flow, the Night Express and the Night Shift |
 | `js/bots.js` | How computer heroes think |
 | `js/orders.js` | Everything a real player can tell their hero to do |
-| `js/audio.js` | Settings, sound effects and music (made in code, no sound files) |
+| `js/audio.js` | Settings, sound effects, announcer voice and music (made in code, no sound files) |
 | `js/post.js` | Final picture effects with WebGL: glow, color split, glitches |
 | `js/world.js` | The city: ground, buildings, signs, light, rain |
 | `js/units.js` | Heroes, drones, towers, effects, health bars |
+| `js/juice.js` | Extra effects: the Twin's look, the train, wet streets, roof screens, storm light |
 | `js/portraits.js` | Hero portraits and icons |
 | `js/ui.js` | Menu, shop, score table, keyboard and mouse |
 | `js/net.js` | Playing with friends: room, connection, sending the match |

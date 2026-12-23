@@ -58,6 +58,10 @@ function portrait(id, look) {
 const faceOf = (id, look) => portrait(id, look).replace('viewBox="0 0 240 280"', 'viewBox="52 22 136 164"').replace('xMidYMax', 'xMidYMid');
 
 const ICONS = {
+  twin: '<circle cx="9" cy="7" r="3.500"/><path d="M3 20v-2a6 6 0 0 1 9-5.200"/><path d="M15.500 3.700a3.500 3.500 0 0 1 0 6.600M16 13a6 6 0 0 1 5 6v1M12 17h.01M12 21h.01M16 17h.01M16 21h.01"/>', tape: '<path d="M3 5h18v14H3z"/><circle cx="8.500" cy="11" r="2"/><circle cx="15.500" cy="11" r="2"/><path d="M7 19l2-3h6l2 3"/>',
+  flame: '<path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 3 4 1-2 2-5 1-9z"/>', double: '<path d="M4 19 13 6M13 6H8M13 6v5M11 19l9-13M20 6h-4M20 6v5"/>', ricochet: '<path d="M3 5l7 13 5-10 6 9M21 17v-5M21 17h-5"/>', burst: '<path d="m12 2 2.500 6L21 6l-3 6 4 5-6.500-.500L12 22l-3.500-5.500L2 17l4-5-3-6 6.500 2z"/>',
+  chain: '<circle cx="5" cy="18" r="3"/><circle cx="12" cy="9" r="3"/><circle cx="19" cy="17" r="3"/><path d="m7 15.500 3-4M14 11.500l3 3M12 2v2"/>', trail: '<path d="M3 20c5 0 4-7 9-7s4-7 9-7M3 15c4 0 3-6 8-6M17 3l4 3-3 4"/>', gift: '<path d="M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7C9 7 7 6 7 4s4-2 5 3c1-5 5-5 5-3s-2 3-5 3"/>',
+  reload: '<path d="M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5"/>', bomb: '<circle cx="10.500" cy="14" r="7"/><path d="m15.500 9 2-2M17 4l1 1M21 8l-1-1M20 4l-1 1"/>', coin: '<path d="m12 3 8 9-8 9-8-9zM12 8v8"/>', train: '<path d="M6 3h12v13l-3 3H9l-3-3zM6 11h12M12 3v8M9 15h.01M15 15h.01M8 19l-2 3M16 19l2 3"/>', moon: '<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>',
   line: '<path d="M4 20 18 6M10 6h8v8"/>', dash: '<path d="m5 6 6 6-6 6m7-12 6 6-6 6"/>', buff: '<path d="m6 12 6-7 6 7M6 19l6-7 6 7"/>',
   aoeTarget: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/>',
   aoeSelf: '<path d="M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3.5 3.5M15.5 15.5 19 19M19 5l-3.5 3.5M8.5 15.5 5 19"/>', heal: '<path d="M12 5v14M5 12h14" stroke-width="3.5"/>', shield: '<path d="m12 3 8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/>',

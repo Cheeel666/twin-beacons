@@ -4,7 +4,7 @@
    ===================================================================== */
 const DEMO_STEPS = 1900;       // about a minute, so the menu opens on a battle
 function startDemo() {
-  newMatch('demo', { size: 3 });
+  newMatch('demo', { type: 'team' });
   for (let i = 0; i < DEMO_STEPS; i++) update(1 / 30);
   if (state.over) return startDemo();
   Object.assign(state, { shake: 0, hurt: 0, slow: 0 }); state.fx.length = state.texts.length = state.shocks.length = 0;
@@ -17,21 +17,21 @@ const later = (sec, fn) => { const id = flow; setTimeout(() => { if (id === flow
 // opts: only for a match with friends (see net.js)
 function startPlay(opts) {
   initAudio(); flow++; sfx('click');
-  newMatch('play', opts || { hero: sel.hero, diff: sel.diff, size: sel.size, gadget: myGadget(), paint: myPaint() });
+  newMatch('play', opts || { hero: sel.hero, diff: sel.diff, type: sel.type, gadget: myGadget(), paint: myPaint() });
   releaseMouse(); finale = null; ui.glitch = 0;
   el.startScreen.hidden = true; el.endScreen.hidden = true; el.pause.hidden = true; el.board.hidden = true; el.deathBanner.hidden = true; el.shop.hidden = true; el.help.hidden = true;
   el.hud.hidden = false; buildHud(); resize();
   cam.zoom = 1; cam.x = state.player.x; cam.y = state.player.y; music.mood = 1;
   // both teams on the screen
   const card = h => `<div class="vsCard" style="--hero:${h.look.accent}">${portrait(h.def.id, h.look)}<b>${h === state.player ? 'You' : nameOf(h)}</b><span>${h.def.title}</span></div>`, side = t => state.heroes.filter(h => h.team === t).map(card).join('');
-  el.versus.innerHTML = `<div class="vs n${state.size}"><div class="vsSide dawn">${side(DAWN)}</div><strong>VS</strong><div class="vsSide dusk">${side(DUSK)}</div></div>`;
+  el.versus.innerHTML = `<div class="vs n${state.size}"><div class="vsSide dawn">${side(DAWN)}</div><strong>${state.night ? 'Night Shift' : 'VS'}</strong>${state.night ? '' : `<div class="vsSide dusk">${side(DUSK)}</div>`}</div>`;
   el.versus.hidden = false; el.versus.classList.remove('out'); ui.intro = true; sfx('announce');
   const go = () => {
     if (!ui.intro) return;
     ui.intro = false; el.versus.classList.add('out'); later(0.4, () => { el.versus.hidden = true; }); canvas.focus();
-    announce('Get ready', 'Press P to spend your 500 credits', '');
-    later(4.5, () => toast('Follow your drones down the road. The last hit on a drone gives you credits.'));
-    later(24, () => { if (state.player && state.player.lastHits === 0) toast('A yellow health bar means: one attack from you will finish this drone.'); });
+    announce('Get ready', `Press P to spend your ${num(state.player.gold)} credits`, '');
+    if (state.night) later(4.5, () => toast('Machines come down the road. Do not let them reach your Beacon.'));
+    else if (ui.coach < 0) later(4.5, () => toast('Press Space, and your Twin repeats your last 5 seconds.'));
   };
   el.versus.onclick = go; later(reducedMotion ? 1.4 : 2.6, go);
   canvas.focus();
@@ -40,7 +40,7 @@ function startPlay(opts) {
 function toMenu() {
   stopOnline();
   flow++; finale = null; ui.intro = false; ui.glitch = 0;
-  for (const id of ['hud', 'pause', 'endScreen', 'versus', 'settings', 'career', 'board']) el[id].hidden = true;
+  for (const id of ['hud', 'pause', 'endScreen', 'versus', 'settings', 'career', 'board', 'offer']) el[id].hidden = true;
   el.startScreen.hidden = false; hideTip(); startDemo(); refreshMenu(); el.startBtn.focus();
 }
 
@@ -51,7 +51,7 @@ function endMatch(winner, beacon) {
   finale = { t: 0, next: 0, b: beacon, done: false };
   sendEnd(winner, beacon);
   if (state.mode === 'demo') return;
-  ui.cine = { x: beacon.x, y: beacon.y }; ui.aim = -1; el.board.hidden = true; toggleShop(false); toggleHelp(false); hideTip();
+  ui.cine = { x: beacon.x, y: beacon.y }; ui.aim = -1; ui.offer = null; el.offer.hidden = true; if (window.speechSynthesis) window.speechSynthesis.cancel(); el.board.hidden = true; toggleShop(false); toggleHelp(false); hideTip();
   el.hud.classList.add('off'); music.mood = 0;
 }
 function updateFinale(dt) {
@@ -69,16 +69,19 @@ function updateFinale(dt) {
 }
 
 function showEnd() {
-  const p = state.player, won = state.winner === DAWN, grade = gradeOf(p), diff = DIFFS[state.diff], got = [];
+  const p = state.player, night = state.night, won = state.winner === DAWN, grade = night ? { g: night.wave >= 15 ? 'S' : night.wave >= 11 ? 'A' : night.wave >= 7 ? 'B' : night.wave >= 4 ? 'C' : 'D' } : gradeOf(p), diff = DIFFS[state.diff], got = [];
   // achievements
   if (won) career.heroWins[p.def.id] = (career.heroWins[p.def.id] || 0) + 1;
   const f = state.flags, checks = {
     first: won, clean: won && p.deaths === 0, hard: won && (state.diff === 'hard' || state.diff === 'chrome'), team: won && state.size === 3, fast: won && state.time < 480,
     triple: f.triple, warden: f.warden, dark: f.dark, farm: f.farm || p.lastHits >= 80, everyone: HERO_IDS.every(id => career.heroWins[id]),
+    twin: f.twin, gap: f.gap, unreal: f.unreal, dodge: f.dodge, night10: f.night10, night20: f.night20,
   };
   for (const id in ACHIEVEMENTS) if (checks[id] && !career.ach[id]) { career.ach[id] = 1; got.push(id); }
   // reputation
-  const rows = [[won ? 'Victory' : 'Match played', won ? 120 : 50], ['Kills and assists', p.kills * 7 + p.assists * 4], ['Last hits', Math.round(p.lastHits * 0.4)], [`Grade ${grade.g}`, { S: 60, A: 40, B: 25, C: 10, D: 0 }[grade.g]]];
+  const record = night && night.wave > (career.night || 0);
+  if (record) career.night = night.wave;
+  const rows = [night ? [`Reached wave ${night.wave}`, night.wave * 14] : [won ? 'Victory' : 'Match played', won ? 120 : 50], ['Kills and assists', p.kills * 7 + p.assists * 4], ['Last hits', Math.round(p.lastHits * 0.4)], [`Grade ${grade.g}`, { S: 60, A: 40, B: 25, C: 10, D: 0 }[grade.g]]];
   const base = rows.reduce((n, r) => n + r[1], 0);
   if (diff.rep !== 1) rows.push([`${diff.label} enemies`, Math.round(base * (diff.rep - 1))]);
   if (got.length) rows.push(['Achievements', got.length * 60]);
@@ -89,15 +92,16 @@ function showEnd() {
   const paints = Object.values(PAINTS).filter(q => q.level > before && q.level <= career.level);
 
   el.hud.hidden = true; el.hud.classList.remove('off'); el.endScreen.hidden = false; el.endScreen.className = 'screen ' + (won ? 'won' : 'lost');
-  el.endEyebrow.textContent = `${p.def.name}, ${p.def.title} · ${SIZES[state.size].label} · ${diff.label} · ${fmtTime(state.time)}`;
-  el.endTitle.textContent = el.endTitle.dataset.text = won ? 'Victory' : 'Defeat';
-  el.endLede.textContent = won ? 'The enemy Beacon is dark. Tonight the city glows in your colors.' : 'Your Beacon went dark. Try other upgrades, another hero, or easier enemies.';
+  el.endEyebrow.textContent = `${p.def.name}, ${p.def.title} · ${MODES[state.type].label} · ${diff.label} · ${fmtTime(state.time)}`;
+  el.endTitle.textContent = el.endTitle.dataset.text = night ? `Wave ${night.wave}` : won ? 'Victory' : 'Defeat';
+  const twin = p.sum.twin >= 1 ? ` Your Twin dealt ${num(p.sum.twin)} damage to heroes.` : '';
+  el.endLede.textContent = night ? `The Beacon is dark. You reached wave ${night.wave} and broke ${night.kills} machines.${record ? ' This is your new record!' : ` Your record is wave ${career.night}.`}` : (won ? 'The enemy Beacon is dark. Tonight the city glows in your colors.' : 'Your Beacon went dark. Try other upgrades, another hero, or easier enemies.') + twin;
   el.endTable.innerHTML = scoreTable(true);
   el.endCard.innerHTML = `<div class="frame" style="--hero:${p.look.accent}">${portrait(p.def.id, p.look)}<span class="scan"></span><div class="grade g${grade.g}"><small>Grade</small><b>${grade.g}</b></div></div>
     <h3>Reputation <em>+${gain}</em></h3><dl class="gain">${rows.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${v > 0 ? '+' : ''}${v}</dd>`).join('')}</dl>
     <div class="meter"><i style="--k:${clamp(career.xp / repNeed(career.level), 0, 1)}"></i></div><p class="small">Level ${career.level}, ${repName(career.level)}${career.level > before ? ' <b class="up">Level up!</b>' : ''}</p>
     ${paints.map(q => `<p class="won2">${svg('star')}<span><b>New paint job: ${q.name}</b><small>Choose it in the menu.</small></span></p>`).join('')}${got.map(id => `<p class="won2">${svg('star')}<span><b>${ACHIEVEMENTS[id].name}</b><small>${ACHIEVEMENTS[id].text}</small></span></p>`).join('')}`;
-  refreshLobby(); el.againBtn.focus();
+  refreshLobby(); el.endScreen.scrollTop = 0; el.againBtn.focus({ preventScroll: true });
 }
 
 const begin = () => { if (net.role) startOnline(); else startPlay(); };
@@ -132,17 +136,23 @@ function updateMood(now) {
   moodAt = now + 500;
   const p = state.player, t = state.time, fight = p.alive && (t - p.lastHeroDamageAt < 5 || state.heroes.some(h => h.team === DUSK && h.alive && !h.hidden && dist(h, p) < 750));
   const danger = state.struct.some(s => s.beacon.hp < s.beacon.maxHp && t - s.beacon.lastDamagedAt < 8) || isBlackout();
-  music.mood = danger || (state.size > 1 && fight && state.heroes.filter(h => h.alive && dist(h, p) < 900).length >= 4) ? 3 : fight || (state.boss && dist(state.boss, p) < 700) ? 2 : 1;
+  const hot = state.flow.rank >= 3;
+  music.mood = hot || danger || (state.size > 1 && fight && state.heroes.filter(h => h.alive && dist(h, p) < 900).length >= 4) ? 3 : fight || (state.boss && dist(state.boss, p) < 700) ? 2 : 1;
 }
 function frame(now) {
   requestAnimationFrame(frame);
   const real = now - lastFrame; lastFrame = now; watchPace(real);
   const dt = clamp(real / 1000, 0.001, 0.05), play = state.mode === 'play';
   if ((net.on || !ui.paused) && !ui.intro) {      // a match with friends does not stop when you open the menu
-    if (play) { handleHeldMouse(now); useQueued(); }
+    if (play) {
+      watchOffer();
+      if (!ui.offer || net.on) { handleSteer(now); if (settings.control !== 'keys') handleHeldMouse(now); useQueued(); }
+    }
     // a short slow motion when you defeat a hero, or a hero defeats you
     let speed = 1;
     if (state.slow > 0) { state.slow -= dt; speed = reducedMotion ? 1 : 0.35; }
+    if (state.stop > 0) { state.stop -= dt; if (!reducedMotion) speed = 0.03; }      // a very short stop makes a hit feel heavy
+    if (ui.offer) speed = 0.03;
     if (net.on) netStep(dt); else update(dt * speed);
     if (finale) updateFinale(dt);
   }
@@ -150,7 +160,7 @@ function frame(now) {
     const w = mouseWorld(); ui.hover = enemyAt(w.x, w.y);
     set('cursor', ui.amove || ui.hover ? 'attack' : 'move', v => { canvas.dataset.cursor = v; });
   } else ui.hover = null;
-  updateCamera(dt); render(dt); updateNews(now); updateMood(now);
+  updateJuice(dt); updateCamera(dt); render(dt); updateNews(now); updateMood(now);
   if (play && !el.hud.hidden) { drawMinimap(); updateHud(); }
 }
 
@@ -165,4 +175,4 @@ requestAnimationFrame(frame);
 joinFromLink();
 
 // Small hook for testing in the browser console.
-window.twinBeacons = { net, state, ui, cam, view, update, render, newMatch, startPlay, toMenu, showEnd, applyQuality, pace, post, settings, career, sel, HEROES, DIFFS, SIZES, ITEMS };
+window.twinBeacons = { net, state, ui, cam, view, update, render, newMatch, startPlay, toMenu, showEnd, applyQuality, pace, post, settings, career, sel, HEROES, DIFFS, MODES, MODS, ITEMS, order, addMod, addFlow, chooseMod, setControl, storm, cityHeat: () => cityHeat, SFX };

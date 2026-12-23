@@ -12,11 +12,15 @@ const fmtTime = t => { const s = Math.max(0, Math.floor(t)); return Math.floor(s
 const num = v => Math.round(v).toLocaleString('en-US');
 
 /* ---------- saved progress ---------- */
-const career = Object.assign({ level: 1, xp: 0, wins: 0, matches: 0, kills: 0, time: 0, ach: {}, heroWins: {} }, store.get('career', {}));
-const sel = Object.assign({ hero: 'archer', diff: 'normal', size: 1, gadgets: {}, paints: {} }, store.get('choice', {}));
+const career = Object.assign({ level: 1, xp: 0, wins: 0, matches: 0, kills: 0, time: 0, ach: {}, heroWins: {}, night: 0 }, store.get('career', {}));
+const sel = Object.assign({ hero: 'archer', diff: 'normal', type: 'duel', gadgets: {}, paints: {} }, store.get('choice', {}));
 if (!HEROES[sel.hero]) sel.hero = 'archer';
 if (!DIFFS[sel.diff]) sel.diff = 'normal';
-if (!SIZES[sel.size]) sel.size = 1;
+if (sel.size) { sel.type = sel.size === 3 ? 'team' : 'duel'; delete sel.size; }      // choice saved by an older version
+if (!MODES[sel.type]) sel.type = 'duel';
+// What is written on the keys. slot: 0-3 abilities, 4 gadget, 5 stim, 6 Twin
+const KEY_NAMES = { mouse: ['Q', 'W', 'E', 'R', 'D', 'F', 'Space'], keys: ['Q', 'E', 'F', 'R', 'Shift', 'C', 'Space'] };
+const keyName = slot => (KEY_NAMES[settings.control] || KEY_NAMES.mouse)[slot];
 const myGadget = () => (GADGETS[sel.gadgets[sel.hero]] ? sel.gadgets[sel.hero] : HEROES[sel.hero].gadget);
 const myPaint = () => (PAINTS[sel.paints[sel.hero]] && PAINTS[sel.paints[sel.hero]].level <= career.level ? sel.paints[sel.hero] : 'factory');
 const repName = level => REP_NAMES[Math.min(REP_NAMES.length - 1, Math.floor((level - 1) / 2))];
@@ -46,6 +50,7 @@ function updateNews(now) {
   el.announce.firstElementChild.textContent = n.title; el.announce.lastElementChild.textContent = n.sub || '';
   el.announce.className = 'show ' + (n.kind || '');
   news.until = now + (news.list.length ? 1700 : 2900);
+  say(n.title);
   if (n.kind === 'good' || n.kind === 'bad') sfx('announce');
 }
 function addFeed(winner, loser) {
@@ -61,7 +66,7 @@ function addFeed(winner, loser) {
    ===================================================================== */
 const BUFFS = {
   focus: ['Focus', 'buff'], iron: ['Shield', 'shield'], mist: ['Healing', 'heal'], wind: ['Healing', 'heal'], stim: ['Stim', 'stim'], cloak: ['Hidden', 'ghost'], ambush: ['Next hit +', 'blade'], surge: ['Next hit +', 'shard'], drone: ['Shield', 'shield'],
-  overdrive: ['Overdrive', 'buff'], barrier: ['Shield', 'shield'], plates: ['Plates', 'shield'], 'p-haste': ['Turbo', 'boots'], 'p-power': ['Overclock', 'bolt'], 'p-shield': ['Aegis', 'shield'], rage: ['Damage chip', 'chip'], afterimage: ['Fast', 'boots'], restart: ['Restart', 'second'],
+  overdrive: ['Overdrive', 'buff'], barrier: ['Shield', 'shield'], plates: ['Plates', 'shield'], 'p-haste': ['Turbo', 'boots'], 'p-power': ['Overclock', 'bolt'], 'p-shield': ['Aegis', 'shield'], rage: ['Damage chip', 'chip'], afterimage: ['Fast', 'boots'], restart: ['Restart', 'second'], shell: ['Trophy', 'shield'], hot: ['On fire', 'flame', 1],
   stun: ['Stunned', 'bolt', 1], slow: ['Slow', 'dash', 1], virus: ['Burning', 'virus', 1],
 };
 function showTip(node, html) {
@@ -80,7 +85,7 @@ const itemTip = (id, extra) => `<b>${ITEMS[id].name}</b><p>${ITEMS[id].text}</p>
 function buildHud() {
   const p = state.player;
   cache = {}; abilityEls = []; slotEls = []; tiles = {}; news.list = []; news.until = 0; el.announce.className = ''; el.toast.className = '';
-  for (const id of ['abilities', 'items', 'shopUpgrades', 'shopParts', 'feed', 'shopInfo']) el[id].innerHTML = '';
+  for (const id of ['abilities', 'items', 'shopUpgrades', 'shopParts', 'feed', 'shopInfo', 'modRow', 'coach']) el[id].innerHTML = '';
   el.portrait.innerHTML = faceOf(p.def.id, p.look); el.heroName.textContent = p.def.name;
   const key = (cls, icon, k, cost, name, tip, range, use) => {
     const b = button('ability ' + cls, `<span class="ic">${svg(icon)}</span><i class="mask"></i><span class="key">${k}</span><span class="cost">${cost}</span><span class="num"></span>`, el.abilities, () => { use(); canvas.focus(); });
@@ -89,12 +94,15 @@ function buildHud() {
   };
   const pv = p.def.passive, pb = make('div', 'ability passive', `<span class="ic">${svg(pv.icon)}</span>`, el.abilities);
   tipOn(pb, () => `<b>${pv.name}</b> <i>always on</i><p>${pv.desc(p)}</p>`);
-  p.def.abilities.forEach((ab, i) => key(ab.ult ? 'ult' : '', ab.icon, KEYS[i], ab.mana, ab.name,
-    () => `<b>${ab.name}</b> <kbd>${KEYS[i]}</kbd><p>${ab.desc(p)}</p><small>Energy ${ab.mana} · ready again after ${cooldownOf(p, ab).toFixed(1).replace('.0', '')} s${p.level < ab.unlock ? ' · unlocks at level ' + ab.unlock : ''}</small>`,
+  p.def.abilities.forEach((ab, i) => key(ab.ult ? 'ult' : '', ab.icon, keyName(i), ab.mana, ab.name,
+    () => `<b>${ab.name}</b> <kbd>${keyName(i)}</kbd><p>${ab.desc(p)}</p><small>Energy ${ab.mana} · ready again after ${cooldownOf(p, ab).toFixed(1).replace('.0', '')} s${p.level < ab.unlock ? ' · unlocks at level ' + ab.unlock : ''}</small>`,
     ab.ai.range || ab.ai.radius, () => { const a = smartAim(p, ab.ai); order('cast', i, a.x, a.y); }));
   const g = GADGETS[p.gadget];
-  key('gadget', g.icon, 'D', '', g.name, () => `<b>${g.name}</b> <kbd>D</kbd><p>${g.desc(p)}</p><small>Your gadget · ready again after ${g.cd} s</small>`, g.range || g.radius, () => { const a = smartAim(p, { range: 500 }); order('gadget', a.x, a.y); });
-  key('gadget stim', STIM.icon, 'F', '2', STIM.name, () => `<b>${STIM.name}</b> <kbd>F</kbd><p>${STIM.desc(p)}</p>`, 0, () => order('stim'));
+  key('gadget', g.icon, keyName(4), '', g.name, () => `<b>${g.name}</b> <kbd>${keyName(4)}</kbd><p>${g.desc(p)}</p><small>Your gadget · ready again after ${Math.round(gadgetCdOf(p))} s</small>`, g.range || g.radius, () => { const a = smartAim(p, { range: 500 }); order('gadget', a.x, a.y); });
+  key('gadget stim', STIM.icon, keyName(5), '2', STIM.name, () => `<b>${STIM.name}</b> <kbd>${keyName(5)}</kbd><p>${STIM.desc(p)}</p>`, 0, () => order('stim'));
+  key('twinKey', TWIN.icon, 'Space', '', 'Your Twin', () => `<b>Your Twin</b> <kbd>Space</kbd><p>${TWIN.desc(p)}</p><small>Ready again after ${Math.round(twinCdOf(p) * (state.rules.cd || 1))} s. Last hits, kills and Flow make it faster.</small>`, 0, () => order('twin'));
+  el.hud.classList.toggle('nightMode', !!state.night); el.offer.hidden = true; ui.offer = null; el.modRow.dataset.key = '';
+  startCoach();
   for (let i = 0; i < 6; i++) {
     const s = button('slot', '', el.items, () => { if (p.items[i]) { toggleShop(true); showItem(p.items[i], i); } else toggleShop(); canvas.focus(); });
     s.setAttribute('aria-label', `Item slot ${i + 1}`);
@@ -134,7 +142,7 @@ function updateHud() {
   const kills = team => state.heroes.reduce((n, h) => n + (h.team === team ? h.kills : 0), 0);
   set('gold', Math.floor(p.gold), v => { el.gold.textContent = num(v); });
   set('clock', fmtTime(state.time), v => { el.clock.textContent = v; });
-  set('kd', kills(DAWN), v => { el.killsDawn.textContent = v; }); set('ke', kills(DUSK), v => { el.killsDusk.textContent = v; });
+  if (!state.night) set('kd', kills(DAWN), v => { el.killsDawn.textContent = v; }); if (!state.night) set('ke', kills(DUSK), v => { el.killsDusk.textContent = v; });
   set('lvl', p.level, v => { el.level.textContent = v; });
   const hp = clamp(p.hp / p.maxHp, 0, 1), shield = p.buffs.reduce((n, b) => n + (b.shield > 0 ? b.shield : 0), 0);
   set('hpw', Math.round(hp * 300), v => { el.hpFill.style.transform = el.hpLag.style.transform = `scaleX(${v / 300})`; });
@@ -152,7 +160,10 @@ function updateHud() {
     set('an' + i, locked ? 'Lv ' + locked : cd > 0 ? (cd < 1 ? cd.toFixed(1) : String(Math.ceil(cd))) : '', v => { a.num.textContent = v; });
   };
   p.def.abilities.forEach((ab, i) => slot(i, p.cds[i], cooldownOf(p, ab), p.level < ab.unlock ? ab.unlock : 0, p.mana < ab.mana));
-  slot(4, p.gadgetCd, GADGETS[p.gadget].cd); slot(5, p.stims > 0 ? p.stimCd : 0, STIM.cd, 0, p.stims <= 0);
+  const live = liveTwin(p);
+  slot(4, p.gadgetCd, gadgetCdOf(p)); slot(6, live ? 0 : p.twinCd * (state.rules.cd || 1), twinCdOf(p) * (state.rules.cd || 1));
+  set('twl', !!live, v => { abilityEls[6].root.classList.toggle('live', v); abilityEls[6].cost.textContent = v ? 'Swap' : ''; });
+  slot(5, p.stims > 0 ? p.stimCd : 0, STIM.cd, 0, p.stims <= 0);
   set('stims', p.stims, v => { abilityEls[5].cost.textContent = v; });
   cache.built = true;
   for (let i = 0; i < 6; i++) set('it' + i, p.items[i] || '', v => { slotEls[i].innerHTML = v ? svg(v) : ''; slotEls[i].classList.toggle('up', !!(v && ITEMS[v].from)); });
@@ -167,10 +178,16 @@ function updateHud() {
     set('ca' + i, h.alive, v => root.classList.toggle('dead', !v)); set('ct' + i, h.alive ? String(h.level) : String(Math.ceil(h.respawn)), v => { n.textContent = v; }); set('cl' + i, Math.round(h.hp / h.maxHp * 30), v => root.style.setProperty('--life', v / 30));
   });
   const wardenOn = state.units.find(u => u.type === 'warden' && u.alive);
-  set('evb', state.boss ? 'on' : wardenOn ? 'w' + wardenOn.team : fmtTime(state.bossAt - state.time), v => {
+  if (state.night) {
+    const n = state.night;
+    set('evn', n.on ? `Wave ${n.wave} · ${n.left} left` : `Wave ${n.wave + 1} in ${Math.max(0, Math.ceil(n.next))}`, v => { el.evBoss.className = 'event warden live'; el.evBoss.innerHTML = svg('moon') + v; });
+  } else set('evb', state.boss ? 'on' : wardenOn ? 'w' + wardenOn.team : fmtTime(state.bossAt - state.time), v => {
     el.evBoss.className = 'event warden' + (v === 'on' ? ' live' : v === 'w0' ? ' dawn' : v === 'w1' ? ' dusk' : '');
     el.evBoss.innerHTML = svg('skull') + (v === 'on' ? 'Warden is awake' : v === 'w0' ? 'Your Warden' : v === 'w1' ? 'Enemy Warden' : 'Warden ' + v);
   });
+  const tr = state.train, late = tr.on || tr.warned;
+  set('evt', late ? 'on' : fmtTime(tr.at - TRAIN.warn - state.time), v => { el.evTrain.className = 'event train' + (late ? ' live' : ''); el.evTrain.innerHTML = svg('train') + (late ? 'Off the track!' : 'Express ' + v); });
+  updateFlowHud(p); updateModRow(p); updateCoach(p); drawTape();
   const dark = isBlackout();
   set('evd', dark ? 'on' + Math.ceil(state.blackout.until - state.time) : fmtTime(state.blackout.at - state.time), v => {
     el.evDark.className = 'event dark' + (dark ? ' live' : ''); el.evDark.innerHTML = svg('bolt') + (dark ? `Blackout ${v.slice(2)}` : 'Blackout ' + v);
@@ -181,6 +198,62 @@ function updateHud() {
   set('canBuy', at && !!next, v => el.shopBtn.classList.toggle('hot', v));
   if (!el.shop.hidden) updateShop(at, next);
   if (!el.board.hidden) set('board', Math.floor(state.time * 2), () => { el.board.innerHTML = scoreTable(); });
+}
+
+/* ---------- Flow, mods and first steps ---------- */
+function updateFlowHud(p) {
+  const f = state.flow, r = FLOW[f.rank];
+  set('flv', Math.round(Math.min(100, f.v)), v => { el.flow.classList.toggle('show', v > 3); el.flow.style.setProperty('--k', v / 100); });
+  set('flr', f.rank, (v) => { el.flow.style.setProperty('--fc', r.color); el.flowName.textContent = r.name || 'Flow'; el.flow.classList.remove('up'); void el.flow.offsetWidth; if (v) el.flow.classList.add('up'); });
+  const chain = state.time - f.chainAt < 6 && f.chain > 1 ? f.chain : 0;
+  set('flc', chain + '/' + f.rank, () => { el.flowNote.textContent = [chain ? `${chain} last hits in a row` : '', f.rank ? `+${f.rank * 10}% credits` : ''].filter(Boolean).join(' · '); });
+}
+function updateModRow(p) {
+  const key = p.mods.join() + '|' + (p.modPicks && !ui.offer ? 1 : 0);
+  if (el.modRow.dataset.key === key) return;
+  el.modRow.dataset.key = key; el.modRow.innerHTML = '';
+  for (const id of p.mods) { const m = MODS[id], n = make('span', 'modIcon', svg(m.icon), el.modRow); n.style.setProperty('--tier', TIERS[m.tier].color); tipOn(n, () => `<b>${m.name}</b> <i>${TIERS[m.tier].name} mod</i><p>${m.text}</p>`); }
+  if (p.modPicks && !ui.offer) make('span', 'modIcon wait', String(p.modPicks), el.modRow).title = 'A new mod comes after the fight';
+}
+// Shows three mods. The match almost stops while you choose. It waits until the fight is over.
+// With friends the match goes on, so the cards are small and you can play while you see them.
+function watchOffer() {
+  const p = state.player, list = p && p.offer;
+  if (!list || !p.modPicks || list.includes(ui.lastMod)) { ui.offerAt = 0; return; }          // lastMod: the host does not know about this choice yet
+  if (ui.offer || state.over || ui.intro || ui.paused || (!p.alive && !net.on)) return;
+  if (!ui.offerAt) ui.offerAt = state.time;
+  const t = state.time, busy = t - p.lastHeroDamageAt < 2.2 || t - p.lastHitHeroAt < 1.8 || liveTwin(p) || p.dash || ui.aim >= 0;
+  if (t - ui.offerAt < 0.6 || (busy && !net.on && t - ui.offerAt < 14)) return;
+  ui.offer = list; ui.offerShown = performance.now(); sfx('offer');
+  if (!net.on) { releaseMouse(); hideTip(); toggleShop(false); }
+  el.offer.classList.toggle('small', net.on);
+  el.offerCards.innerHTML = '';
+  list.forEach((id, i) => {
+    const m = MODS[id], t2 = TIERS[m.tier], b = button('modCard t' + m.tier, `<kbd>${i + 1}</kbd><span class="ic">${svg(m.icon)}</span><em>${t2.name}${m.twin ? ' · Twin' : ''}</em><b>${m.name}</b><p>${m.text}</p>`, el.offerCards, () => chooseMod(i));
+    b.style.setProperty('--tier', t2.color); b.style.animationDelay = i * 0.06 + 's'; b.addEventListener('mouseenter', () => sfx('hoverTick'));
+  });
+  el.offer.hidden = false;
+}
+function chooseMod(i) {
+  if (!ui.offer || !ui.offer[i] || performance.now() - ui.offerShown < 350) return;      // no choice by accident
+  ui.lastMod = ui.offer[i]; ui.offer = null; ui.offerAt = 0; el.offer.hidden = true;
+  order('mod', ui.lastMod); canvas.focus();
+}
+// A short list of first steps for new players.
+const COACH = [
+  [() => (settings.control === 'keys' ? 'Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. ' : 'Click the road to walk. ') + (state.night ? 'The machines come from the right.' : 'Follow your drones.'), p => p.walk > 700],
+  [() => `${settings.control === 'keys' ? 'Hold the left button to attack' : 'Click an enemy drone to attack it'}. When its bar is yellow, one hit finishes it: you get credits.`, p => p.lastHits >= 2],
+  [() => `Hold <kbd>${keyName(0)}</kbd> to aim, release it to use your ability.`, p => (p.casts || 0) >= 1],
+  [() => 'Press <kbd>Space</kbd>. Your Twin does your last 5 seconds again.', p => p.twinUsed >= 1],
+  [() => 'Press <kbd>Space</kbd> again while your Twin is there. You change places, and it explodes.', p => p.swaps >= 1],
+  [() => 'Press <kbd>B</kbd> to go home and <kbd>P</kbd> to buy something.', p => p.items.length >= 1],
+];
+function startCoach() { ui.coach = career.matches < 2 && !store.get('coached', false) ? 0 : -1; ui.coachAt = 0; el.coach.hidden = ui.coach < 0; showCoach(); }
+function showCoach() { if (ui.coach < 0) return; el.coach.innerHTML = `<small>First steps ${ui.coach + 1} of ${COACH.length}</small><p>${COACH[ui.coach][0]()}</p>`; el.coach.classList.remove('done'); }
+function updateCoach(p) {
+  if (ui.coach < 0) return;
+  if (ui.coachAt) { if (state.time < ui.coachAt) return; ui.coachAt = 0; ui.coach++; if (ui.coach >= COACH.length) { ui.coach = -1; el.coach.hidden = true; store.set('coached', true); return; } showCoach(); return; }
+  if (COACH[ui.coach][1](p)) { ui.coachAt = state.time + 0.9; el.coach.classList.add('done'); sfx('buff'); }
 }
 
 /* ---------- shop ---------- */
@@ -254,7 +327,7 @@ function radio(box, ids, html, current, choose, cls) {
   box.current = current;
 }
 function buildMenu() {
-  radio(el.sizePick, Object.keys(SIZES), id => SIZES[id].label, () => String(sel.size), id => { sel.size = Number(id); });
+  radio(el.sizePick, Object.keys(MODES), id => MODES[id].label, () => sel.type, id => { if (!net.role || forFriends(id)) sel.type = id; });
   radio(el.diffPick, Object.keys(DIFFS), id => DIFFS[id].label, () => sel.diff, id => { sel.diff = id; });
   radio(el.gadgetPick, GADGET_IDS, id => svg(GADGETS[id].icon) + `<span class="sr">${GADGETS[id].name}</span>`, myGadget, id => { sel.gadgets[sel.hero] = id; });
   radio(el.paintPick, Object.keys(PAINTS), id => `<span class="sr">${PAINTS[id].name}</span><i></i><i></i><i></i>`, myPaint, id => { if (PAINTS[id].level <= career.level) sel.paints[sel.hero] = id; else ui.lockedPaint = id; });
@@ -265,7 +338,9 @@ const STAT_NAMES = ['Damage', 'Health', 'Control', 'Speed'];
 function refreshMenu() {
   for (const box of [el.sizePick, el.diffPick, el.gadgetPick, el.paintPick, el.heroPick]) for (const b of box.children) { const on = b.dataset.id === box.current(); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
   const d = HEROES[sel.hero], paint = PAINTS[myPaint()], look = Object.assign({}, d.look, paint.look), g = GADGETS[myGadget()], probe = menuHero();
-  el.sizeNote.textContent = SIZES[sel.size].note; el.diffNote.textContent = DIFFS[sel.diff].note; el.gadgetNote.innerHTML = `<b>${g.name}.</b> ${g.desc(probe)}`;
+  el.sizeNote.innerHTML = MODES[sel.type].note + (MODES[sel.type].night && career.night ? ` <b>Your best: wave ${career.night}.</b>` : ''); el.gadgetKey.textContent = keyName(4);
+  el.controlBtn.innerHTML = settings.control === 'keys' ? 'Controls: <b>W A S D</b>' : 'Controls: <b>Mouse</b>';
+  el.diffNote.textContent = DIFFS[sel.diff].note; el.gadgetNote.innerHTML = `<b>${g.name}.</b> ${g.desc(probe)}`;
   [...el.paintPick.children].forEach(b => { const q = PAINTS[b.dataset.id], l = Object.assign({}, d.look, q.look); b.classList.toggle('locked', q.level > career.level); [l.armor, l.cloth, l.accent].forEach((c, i) => { b.querySelectorAll('i')[i].style.background = c; }); });
   const locked = ui.lockedPaint && PAINTS[ui.lockedPaint]; ui.lockedPaint = null;
   el.paintNote.textContent = locked ? `${locked.name} unlocks at reputation level ${locked.level}. Play matches to get there.` : paint.name;
@@ -276,32 +351,47 @@ function refreshMenu() {
   }
   el.dossier.innerHTML = `<p class="tags"><span>${d.tag}</span><span>${career.heroWins[sel.hero] || 0} ${career.heroWins[sel.hero] === 1 ? 'win' : 'wins'}</span></p><p class="blurb">${d.blurb}</p>
     <dl class="bars">${d.bars.map((v, i) => `<dt>${STAT_NAMES[i]}</dt><dd aria-label="${v} of 5">${[1, 2, 3, 4, 5].map(n => `<i class="${n <= v ? 'on' : ''}"></i>`).join('')}</dd>`).join('')}</dl>
-    <ul class="skills"><li><span class="ic">${svg(d.passive.icon)}</span><div><b>${d.passive.name}</b> <em>always on</em><p>${d.passive.desc(probe)}</p></div></li>${d.abilities.map((a, i) => `<li class="${a.ult ? 'ult' : ''}"><span class="ic">${svg(a.icon)}</span><div><b>${a.name}</b> <kbd>${KEYS[i]}</kbd><p>${a.desc(probe)}</p></div></li>`).join('')}</ul>`;
+    <ul class="skills"><li><span class="ic">${svg(d.passive.icon)}</span><div><b>${d.passive.name}</b> <em>always on</em><p>${d.passive.desc(probe)}</p></div></li>${d.abilities.map((a, i) => `<li class="${a.ult ? 'ult' : ''}"><span class="ic">${svg(a.icon)}</span><div><b>${a.name}</b> <kbd>${keyName(i)}</kbd><p>${a.desc(probe)}</p></div></li>`).join('')}<li class="twin"><span class="ic">${svg('twin')}</span><div><b>Your Twin</b> <kbd>Space</kbd><p>A copy of you repeats your last 5 seconds. Press again to swap places: it explodes.</p></div></li></ul>`;
   const need = repNeed(career.level);
   el.careerBtn.innerHTML = `<span>Reputation ${career.level}</span><b>${repName(career.level)}</b><i style="--k:${clamp(career.xp / need, 0, 1)}"></i>`;
-  store.set('choice', { hero: sel.hero, diff: sel.diff, size: sel.size, gadgets: sel.gadgets, paints: sel.paints });
+  store.set('choice', { hero: sel.hero, diff: sel.diff, type: sel.type, gadgets: sel.gadgets, paints: sel.paints });
   refreshLobby();
 }
-const menuHero = () => { const b = HEROES[sel.hero].base; return { level: 1, spellPower: 0, maxHp: b.hp, maxMana: b.mana, dmg: b.dmg, def: HEROES[sel.hero] }; };
+const menuHero = () => { const b = HEROES[sel.hero].base; return { level: 1, spellPower: 0, maxHp: b.hp, maxMana: b.mana, dmg: b.dmg, mods: [], def: HEROES[sel.hero] }; };
 
 /* ---------- settings and career ---------- */
-function openCover(node, html) { node.innerHTML = `<div class="box">${html}<button type="button" class="primary done">Done</button></div>`; node.hidden = false; const d = node.querySelector('.done'); d.addEventListener('click', () => { closeCover(node); sfx('click'); }); d.focus(); }
+function openCover(node, html) { node.innerHTML = `<div class="box">${html}<button type="button" class="primary done">Done</button></div>`; node.hidden = false; node.scrollTop = 0; const d = node.querySelector('.done'); d.addEventListener('click', () => { closeCover(node); sfx('click'); }); d.focus({ preventScroll: true }); }
 function closeCover(node) { node.hidden = true; if (!el.pause.hidden) el.resumeBtn.focus(); }
 function openSettings() {
   const q = [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']];
   const check = (key, name, note) => `<label class="check"><input type="checkbox" data-key="${key}"${settings[key] ? ' checked' : ''}><span><b>${name}</b><small>${note}</small></span></label>`;
   openCover(el.settings, `<h2>Settings</h2><h3>Graphics</h3><div class="pills" id="qPick">${q.map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.quality === id}">${n}</button>`).join('')}</div><p class="small">Auto lowers the quality if the game runs slowly.</p>
     <h3>Sound</h3><label class="range">Music<input type="range" min="0" max="1" step="0.05" data-key="music" value="${settings.music}"></label><label class="range">Effects<input type="range" min="0" max="1" step="0.05" data-key="sfx" value="${settings.sfx}"></label><label class="check"><input type="checkbox" id="muteBox"${audio.muted ? ' checked' : ''}><span><b>Mute everything</b><small>Key M</small></span></label>
-    <h3>Game</h3>${check('instant', 'Instant abilities', 'Use an ability at once when you press the key, without holding to aim.')}${check('shake', 'Screen shake', 'The camera shakes when something explodes.')}${check('flashes', 'Glitch effects', 'Color flashes and screen glitches when you are hit.')}`);
+    <h3>Game</h3><div class="pills" id="cPick">${[['mouse', 'Mouse: click to walk'], ['keys', 'W A S D to walk']].map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.control === id}">${n}</button>`).join('')}</div>${check('voice', 'Announcer voice', 'Your computer reads the big messages aloud.')}${check('instant', 'Instant abilities', 'Use an ability at once when you press the key, without holding to aim.')}${check('shake', 'Screen shake', 'The camera shakes when something explodes.')}${check('flashes', 'Glitch effects', 'Color flashes and screen glitches when you are hit.')}`);
   const save = () => store.set('settings', settings);
   for (const b of el.settings.querySelectorAll('#qPick button')) b.addEventListener('click', () => { settings.quality = b.dataset.id; save(); applyQuality(); for (const o of b.parentNode.children) o.setAttribute('aria-pressed', String(o === b)); sfx('click'); });
+  for (const b of el.settings.querySelectorAll('#cPick button')) b.addEventListener('click', () => { setControl(b.dataset.id); for (const o of b.parentNode.children) o.setAttribute('aria-pressed', String(o === b)); sfx('click'); });
   for (const i of el.settings.querySelectorAll('[data-key]')) i.addEventListener('input', () => { settings[i.dataset.key] = i.type === 'range' ? Number(i.value) : i.checked; save(); initAudio(); applyVolume(); });
   el.settings.querySelector('#muteBox').addEventListener('change', e => setMuted(e.target.checked));
+}
+function setControl(id) {
+  settings.control = id; store.set('settings', settings); ui.keys = {}; buildHelp(); refreshMenu();
+  if (state.mode === 'play' && state.player) { const step = ui.coach; stopSteer(); buildHud(); ui.coach = step; el.coach.hidden = step < 0; showCoach(); }
+}
+function buildHelp() {
+  const keys = settings.control === 'keys', k = (...a) => a.map(n => `<kbd>${n}</kbd>`).join('');
+  el.helpList.innerHTML = [
+    keys ? [k('W', 'A', 'S', 'D'), 'walk'] : [k('Click'), 'move, or attack an enemy'], keys ? [k('Hold click'), 'attack the enemy near the pointer, also while you walk'] : ['', ''],
+    [k(...[0, 1, 2, 3].map(keyName)), 'abilities. Hold to aim, release to use'], [k('Space'), 'your Twin repeats your last 5 seconds. Press again to swap places'],
+    [k(keyName(4)), 'your gadget'], [k(keyName(5)), 'stim: heal yourself'], [k('1', '2', '3'), 'choose a mod'],
+    keys ? ['', ''] : [k('A'), 'then click: walk and attack everything on the way'], keys ? ['', ''] : [k('S'), 'stop and stand still'],
+    [k('B'), 'go home (stand still for 4 seconds)'], [k('P'), 'shop'], [k('Tab'), 'hold to see the score table'], [k('Wheel'), 'move the camera closer or farther'], [k('M'), 'sound on or off'], [k('Esc'), 'pause and menu'],
+  ].filter(r => r[1]).map(r => `<li>${r[0]} ${r[1]}</li>`).join('');
 }
 function openCareer() {
   const need = repNeed(career.level);
   openCover(el.career, `<h2>${repName(career.level)}</h2><p class="small">Reputation level ${career.level}. ${num(career.xp)} of ${num(need)} points to the next level.</p><div class="meter"><i style="--k:${clamp(career.xp / need, 0, 1)}"></i></div>
-    <p class="totals"><span><b>${career.matches}</b> ${career.matches === 1 ? 'match' : 'matches'}</span><span><b>${career.wins}</b> ${career.wins === 1 ? 'win' : 'wins'}</span><span><b>${career.kills}</b> ${career.kills === 1 ? 'kill' : 'kills'}</span><span><b>${Math.round(career.time / 60)}</b> minutes</span></p>
+    <p class="totals"><span><b>${career.matches}</b> ${career.matches === 1 ? 'match' : 'matches'}</span><span><b>${career.wins}</b> ${career.wins === 1 ? 'win' : 'wins'}</span><span><b>${career.kills}</b> ${career.kills === 1 ? 'kill' : 'kills'}</span><span><b>${Math.round(career.time / 60)}</b> minutes</span>${career.night ? `<span>best Night Shift: wave <b>${career.night}</b></span>` : ''}</p>
     <h3>Paint jobs</h3><p class="paintList">${Object.values(PAINTS).map(q => `<span class="${q.level <= career.level ? 'on' : ''}">${q.name}<small>${q.level <= career.level ? 'Unlocked' : 'Level ' + q.level}</small></span>`).join('')}</p>
     <h3>Achievements</h3><ul class="ach">${Object.entries(ACHIEVEMENTS).map(([id, a]) => `<li class="${career.ach[id] ? 'on' : ''}">${svg('star')}<span><b>${a.name}</b><small>${a.text}${id === 'everyone' && !career.ach[id] ? ` ${Object.keys(career.heroWins).length} of ${HERO_IDS.length} done.` : ''}</small></span></li>`).join('')}</ul>`);
 }
@@ -349,18 +439,45 @@ function handleHeldMouse(now) {
   if (!mouse.down || !mouse.drag || !p || !p.alive || now - mouse.lastCmd < 90) return;
   mouse.lastCmd = now; const g = groundPoint(mouseWorld()); order('go', g.x, g.y);
 }
+/* ---------- W A S D: walk with the keys, hold the mouse button to attack ---------- */
+ui.keys = {};
+const STEER = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
+const steering = { sent: '', at: 0 };
+function handleSteer(now) {
+  const p = state.player;
+  if (settings.control !== 'keys' || !p || !p.alive) { steering.sent = ''; return; }
+  let x = 0, y = 0;
+  if (!ui.paused) for (const k in STEER) if (ui.keys[k]) { x += STEER[k][0]; y += STEER[k][1]; }
+  const fire = mouse.down && !ui.paused ? 1 : 0, w = mouseWorld(), what = `${x},${y},${fire}`;
+  // A guest sends this over the internet: at once when something changes, and a few times per second while the pointer matters.
+  if (what === steering.sent && now - steering.at < (net.role !== 'guest' ? 0 : fire ? 80 : x || y ? 400 : Infinity)) return;
+  steering.sent = what; steering.at = now;
+  order('steer', x, y, fire, w.x, w.y);
+}
+function stopSteer() { steering.sent = ''; order('steer', 0, 0, 0, 0, 0); }
+// The enemy closest to the pointer that the hero can reach.
+function fireTarget(p, extra = 0) {
+  const w = p === state.player ? mouseWorld() : p.pointer; let best = null, bs = Infinity;
+  if (!w) return null;
+  for (const u of state.units) {
+    if (!u.alive || u.team === p.team || u.invulnerable || !sees(p.team, u) || !inRange(p, u, extra)) continue;
+    const d = Math.hypot(u.x - w.x, u.y - w.y) - u.r - (u.kind === 'hero' ? 90 : 0) + (u.team === ROGUE && !u.angry ? 160 : 0) + (u.kind === 'twin' ? 60 : 0);
+    if (d < bs) { bs = d; best = u; }
+  }
+  return best && (bs < 340 || best.team !== ROGUE) ? best : null;
+}
 const releaseMouse = () => { mouse.down = false; mouse.drag = false; };
 canvas.addEventListener('pointerdown', e => {
-  if (state.mode !== 'play' || state.over || ui.intro) return;
+  if (state.mode !== 'play' || state.over || ui.intro || (ui.offer && !net.on)) return;
   e.preventDefault(); canvas.focus(); trackPointer(e);
   if (ui.aim >= 0) { if (e.button === 0) fireAim(); else ui.aim = -1; return; }     // the left button uses the ability, the right button cancels it
   mouse.down = true;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not important */ }
-  issueClick();
+  if (settings.control !== 'keys') issueClick();
 });
 window.addEventListener('pointermove', trackPointer);
 canvas.addEventListener('pointerup', releaseMouse); canvas.addEventListener('pointercancel', releaseMouse);
-window.addEventListener('blur', () => { releaseMouse(); ui.aim = -1; el.board.hidden = true; });
+window.addEventListener('blur', () => { releaseMouse(); ui.keys = {}; ui.aim = -1; el.board.hidden = true; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { if (state.mode !== 'play') return; e.preventDefault(); cam.zoom = clamp(cam.zoom * Math.exp(-e.deltaY * 0.0012), 0.78, 1.5); }, { passive: false });
 
@@ -377,17 +494,20 @@ function useQueued() {
   const q = ui.queued, p = state.player;
   if (!q) return;
   if (!p || !p.alive || state.over || state.time < q.at || state.time > q.at + 0.6) { ui.queued = null; return; }
-  if (!p.dash && !stunned(p)) useSlot(q.i);
+  if (!p.dash && !stunned(p)) { if (q.i === 6) { ui.queued = null; order('twin'); } else useSlot(q.i); }
 }
+function pressTwin() { const p = state.player; if (p.alive && stunned(p)) { ui.queued = { i: 6, at: state.time }; return; } order('twin'); }
 function fireAim() { const i = ui.aim; ui.aim = -1; if (i >= 0) useSlot(i); }
-const SLOT_KEYS = { KeyQ: 0, KeyW: 1, KeyE: 2, KeyR: 3, KeyD: 4 };
+const SLOTS = { mouse: { KeyQ: 0, KeyW: 1, KeyE: 2, KeyR: 3, KeyD: 4 }, keys: { KeyQ: 0, KeyE: 1, KeyF: 2, KeyR: 3, ShiftLeft: 4 } };
+const slotOf = code => (SLOTS[settings.control] || SLOTS.mouse)[code];
 
 function setPaused(on) { ui.paused = on; el.pause.hidden = !on; el.pauseTitle.textContent = net.on ? 'Menu' : 'Paused'; el.pauseNote.hidden = !net.on; ui.aim = -1; releaseMouse(); if (on) { el.board.hidden = true; el.resumeBtn.focus(); } else canvas.focus(); }
 window.addEventListener('keydown', e => {
   if (e.code === 'Escape' && !el.settings.hidden) { closeCover(el.settings); return; }
   if (e.code === 'Escape' && !el.career.hidden) { closeCover(el.career); return; }
   if (state.mode !== 'play' || e.metaKey || e.ctrlKey || e.altKey) return;
-  const p = state.player, slot = SLOT_KEYS[e.code];
+  const p = state.player, slot = slotOf(e.code), wasd = settings.control === 'keys';
+  if (wasd && STEER[e.code] && !ui.paused) { ui.keys[e.code] = true; return; }
   if (e.code === 'Tab' && !ui.paused && !state.over) { e.preventDefault(); if (!e.repeat) { cache.board = undefined; el.board.hidden = false; } return; }
   if (e.code === 'Escape') {
     if (ui.aim >= 0 || ui.amove) { ui.aim = -1; ui.amove = false; } else if (!el.shop.hidden || !el.help.hidden) { toggleShop(false); toggleHelp(false); } else if (!state.over && !ui.intro) setPaused(!ui.paused);
@@ -396,23 +516,26 @@ window.addEventListener('keydown', e => {
   if (e.repeat || state.over || ui.intro) return;
   if (e.code === 'KeyM') { setMuted(!audio.muted); toast(audio.muted ? 'Sound is off.' : 'Sound is on.'); return; }
   if (ui.paused || !p) return;
+  if (ui.offer) { const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code]; if (n !== undefined) chooseMod(n); if (n !== undefined || !net.on) { if (e.code === 'Space') e.preventDefault(); return; } }
   if (e.code === 'KeyP') { toggleShop(); e.preventDefault(); return; }
   if (slot !== undefined) {
     e.preventDefault(); ui.amove = false;
     if (!p.alive) return;
     const ready = slot < 4 ? canCast(p, slot) : p.gadgetCd <= 0;
     if (!ready || settings.instant || NO_AIM.includes(slotKind(slot))) { ui.aim = -1; useSlot(slot); } else ui.aim = slot;
-  } else if (e.code === 'KeyF') order('stim');
+  } else if (e.code === (wasd ? 'KeyC' : 'KeyF')) order('stim');
+  else if (e.code === 'Space') { e.preventDefault(); pressTwin(); }
   else if (e.code === 'KeyA') { if (p.alive) ui.amove = true; }
   else if (e.code === 'KeyB') order('home');
   else if (e.code === 'KeyS') order('stop');
-  else if (e.code === 'Space') e.preventDefault();
 });
 window.addEventListener('keyup', e => {
   if (e.code === 'Tab') el.board.hidden = true;
-  if (ui.aim >= 0 && SLOT_KEYS[e.code] === ui.aim && !ui.paused) fireAim();
+  if (STEER[e.code]) ui.keys[e.code] = false;
+  if (ui.aim >= 0 && slotOf(e.code) === ui.aim && !ui.paused) fireAim();
 });
 const press = (id, fn, stay) => el[id].addEventListener('click', () => { sfx('click'); fn(); if (!stay) canvas.focus(); });
 press('shopBtn', () => toggleShop()); press('shopClose', () => toggleShop(false)); press('helpBtn', () => toggleHelp(el.help.hidden)); press('helpClose', () => toggleHelp(false));
-press('menuBtn', () => setPaused(true), true); press('resumeBtn', () => setPaused(false)); press('pauseSettings', openSettings, true); press('settingsBtn', () => { initAudio(); openSettings(); }, true); press('careerBtn', openCareer, true);
+press('menuBtn', () => setPaused(true), true); press('resumeBtn', () => setPaused(false)); press('pauseSettings', openSettings, true); press('settingsBtn', () => { initAudio(); openSettings(); }, true); press('careerBtn', openCareer, true); press('controlBtn', () => setControl(settings.control === 'keys' ? 'mouse' : 'keys'), true);
+buildHelp();
 el.quickBuy.addEventListener('click', () => { if (el.quickBuy.dataset.id) buy(el.quickBuy.dataset.id); canvas.focus(); });

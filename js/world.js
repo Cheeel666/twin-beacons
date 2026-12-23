@@ -228,6 +228,12 @@ function bakeGround(index) {
     g.fillStyle = '#141830'; g.fillRect(-146, -134, 292, 14); g.fillRect(-146, 120, 292, 14);
     g.fillStyle = ACID; for (let x = -140; x < 140; x += 28) { g.fillRect(x, -131, 15, 7); g.fillRect(x, 123, 15, 7); }
     g.restore();
+    // the track of the Night Express
+    const rail = (off, w, color) => { g.beginPath(); for (let y = -60; y <= WORLD_H + 60; y += 20) g.lineTo(trackX(y) + off, y); g.lineWidth = w; g.strokeStyle = color; g.lineCap = 'butt'; g.stroke(); };
+    rail(0, 100, 'rgba(8,10,24,.45)');
+    for (let y = -40; y < WORLD_H + 40; y += 26) { g.fillStyle = '#2c3558'; g.fillRect(trackX(y) - 46, y, 92, 9); g.fillStyle = 'rgba(160,180,255,.18)'; g.fillRect(trackX(y) - 46, y, 92, 2); }
+    for (const q of [-32, 32]) { rail(q, 12, '#05060f'); rail(q, 6, '#5f6a9c'); rail(q, 1.8, '#aab6ea'); }
+    for (let y = LANE_MID_Y - 122; y < LANE_MID_Y + 122; y += 24) for (const q of [-1, 1]) { g.fillStyle = '#ff5b3d'; g.fillRect(trackX(y) + q * 58 - 4, y, 8, 13); }
   }
   // wet places that reflect the neon
   for (const p of decor.puddles) {
@@ -351,7 +357,7 @@ function resize() {
   startBake();
 }
 function zoomView() {
-  view.scale = Math.min(view.ch / VIEW_H, view.cw / 1150) * cam.zoom;
+  view.scale = Math.min(view.ch / VIEW_H, view.cw / 1150) * cam.zoom * (1 + (reducedMotion ? 0 : cam.punch));
   view.w = view.cw / view.scale; view.h = view.ch / view.scale;
 }
 
@@ -395,7 +401,8 @@ function drawLight() {
   if (!ground.light) ground.light = bakeLight();
   const g = lctx, k = view.scale / D, ox = w / 2 - cam.x * k, oy = h / 2 - cam.y * k, p = flick();
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-  g.fillStyle = `rgb(${Math.round(lerp(34, 104, p))},${Math.round(lerp(38, 106, p))},${Math.round(lerp(72, 158, p))})`; g.fillRect(0, 0, w, h);
+  const sky = storm.flash * storm.flash * 110;
+  g.fillStyle = `rgb(${Math.round(lerp(34, 104, p) + sky)},${Math.round(lerp(38, 106, p) + sky)},${Math.round(lerp(72, 158, p) + sky)})`; g.fillRect(0, 0, w, h);
   g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.12 + 0.88 * p;
   g.drawImage(ground.light, ox, oy, WORLD_W * k, WORLD_H * k);
   const spot = (x, y, r, color, a) => {
@@ -409,11 +416,13 @@ function drawLight() {
     if (u.kind === 'hero') { spot(u.x, u.y, 210, '#ffffff', 0.75); spot(u.x, u.y, 300, u.look.accent, 0.4); }
     else if (u.kind === 'tower') spot(u.x, u.y, 340, t.main, (0.25 + 0.6 * p) * (u.swing > 0 ? 1.2 : 1));
     else if (u.kind === 'beacon') { spot(u.x, u.y, 560, t.main, 0.8); spot(u.x, u.y, 240, '#ffffff', 0.35); }
+    else if (u.kind === 'twin') spot(u.x, u.y, 200, t.main, 0.5);
     else if (u.r > 40) { spot(u.x, u.y, 330, t.main, 0.8); spot(u.x, u.y, 170, '#ffffff', 0.7); }
     else { spot(u.x, u.y, 92, '#ffffff', 0.62); spot(u.x, u.y, 130, t.main, 0.42); }
   }
   for (const q of state.projectiles) spot(q.x, q.y, q.big ? 220 : q.radius > 60 ? 330 : 150, q.color, 0.8);
   for (const a of state.aoes) spot(a.x, a.y, a.r * 1.5, `rgb(${a.color})`, 0.3 + 0.5 * a.t / a.delay);
+  extraLights(spot);
   for (const l of state.lasers) spot(l.x, l.y, 520, '#ffd23d', l.t > 0 ? 1 : 0.4);
   for (const s of state.powers) if (s.type) spot(s.x, s.y, 180, POWERS[s.type].color, 0.8);
   for (const f of state.fx) if (f.type === 'flash') spot(f.x, f.y, f.r * 1.7, f.color, 1 - f.t / f.life);
@@ -423,9 +432,13 @@ function drawLight() {
   ctx.restore();
 }
 
+let laneGradient = null;
+const laneGlow = () => laneGradient || (laneGradient = sideGradient(ctx, TEAM[DAWN].main, '#c9a6ff', TEAM[DUSK].main));
 // Lights that run along the road edges toward the enemy.
 function drawLanePulse(x0, x1) {
-  const t = clock();
+  const t = clock(), b = beat() * (0.4 + 0.6 * cityHeat);
+  // the road edges breathe with the music
+  if (b > 0.05 && power > 0.1) { ctx.globalCompositeOperation = 'lighter'; for (const off of [-117, 117]) { ctx.beginPath(); for (let x = Math.max(0, x0); x <= x1; x += 40) ctx.lineTo(x, laneY(x) + off); ctx.lineWidth = 10 + 12 * b; ctx.lineCap = 'butt'; ctx.strokeStyle = laneGlow(); ctx.globalAlpha = 0.34 * b * power; ctx.stroke(); } ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
   for (const off of [-117, 117]) for (let i = 0; i < 14; i++) {
     const team = i % 2, x = team === DAWN ? (t * 340 + i * 457) % MID_X : WORLD_W - (t * 340 + i * 457) % MID_X;
     if (x < x0 || x > x1) continue;
@@ -482,7 +495,7 @@ function drawBuildings(x0, x1) {
   if (cam.y + view.h / 2 > BAND_BOTTOM - 10) list.push(...decor.towersBg.filter(b => b.y > 850 && near(b)));
   list.sort((a, b) => far(b) - far(a));
   for (const b of list) drawBuilding(b);
-  const t = clock();
+  const t = clock(), pulse = beat();
   for (const s of decor.signs) {
     const X = px(s.x, s.z), Y = py(s.y, s.z);
     if (X < x0 - 200 || X > x1 + 200 || Y < cam.y - view.h / 2 - 80 || Y > cam.y + view.h / 2 + 80) continue;
@@ -490,7 +503,7 @@ function drawBuildings(x0, x1) {
     if (s.flicker && !reducedMotion) { const n = Math.sin(t * 1.7 + s.seed) + Math.sin(t * 13 + s.seed * 3); if (n > 1.2) a *= 0.25; }
     const q = signSprite(s), k = Math.min(s.size / 44, (s.max || 1e9) / q.w) * up(s.z), w = q.w * k, h = q.h * k;
     ctx.globalAlpha = 0.25 + 0.75 * a; ctx.drawImage(q.c, X - w / 2, Y - h / 2, w, h); ctx.globalAlpha = 1;
-    glow(X, Y, w * 0.7, s.color, 0.28 * a, 0.6);
+    glow(X, Y, w * 0.7, s.color, (0.2 + 0.2 * pulse) * a, 0.6);
   }
 }
 function drawLamps(x0, x1) {
@@ -592,13 +605,14 @@ function drawMinimap() {
   const dot = (x, y, r, color) => { m.fillStyle = color; m.beginPath(); m.arc(x * kx, Y(y), r * D, 0, TAU); m.fill(); };
   for (const c of state.camps) if (c.units.some(u => u.alive)) { m.strokeStyle = TEAM[ROGUE].main; m.lineWidth = 1.5 * D; const s = 3 * D; m.strokeRect(c.x * kx - s, Y(c.y) - s, s * 2, s * 2); }
   for (const s of state.powers) if (s.type) { const r = (3 + Math.sin(t * 5) * 0.8) * D; m.fillStyle = POWERS[s.type].color; m.beginPath(); m.moveTo(s.x * kx, Y(s.y) - r); m.lineTo(s.x * kx + r, Y(s.y)); m.lineTo(s.x * kx, Y(s.y) + r); m.lineTo(s.x * kx - r, Y(s.y)); m.fill(); }
+  if (trainSoon() && Math.sin(t * 12) > 0) { m.fillStyle = 'rgba(255,70,60,.9)'; m.fillRect((MID_X - 60) * kx, 0, 120 * kx, h); }
   if (state.boss) { dot(state.boss.x, state.boss.y, 5.5, TEAM[ROGUE].main); dot(state.boss.x, state.boss.y, 2.5, '#0a0d1c'); }
   for (const u of state.units) {
     if (u.kind === 'hero' || u.team === ROGUE || (!u.alive && isSoft(u))) continue;
     const c = u.alive ? TEAM[u.team].main : '#4a5470';
     if (u.kind === 'beacon') { dot(u.x, u.y, 6, c); if (u.alive) dot(u.x, u.y, 2.6, '#fff'); }
     else if (u.kind === 'tower') { m.fillStyle = c; m.fillRect(u.x * kx - 3 * D, Y(u.y) - 3 * D, 6 * D, 6 * D); }
-    else dot(u.x, u.y, u.type === 'warden' ? 4.5 : 1.5, c);
+    else dot(u.x, u.y, u.type === 'warden' ? 4.5 : u.kind === 'twin' ? 3 : 1.5, u.kind === 'twin' ? '#ffffff' : c);
   }
   for (const u of state.heroes.slice().sort((a, b) => (a === state.player) - (b === state.player))) {   // draw the player last, on top of the others
     if (!u.alive || (u.hidden && u.team === DUSK && state.player)) continue;

@@ -12,10 +12,12 @@ function resetState() {
     powers: POWER_SPOTS.map((s, i) => ({ x: s.x, y: s.y, type: null, at: POWER_FIRST + i * POWER_AGAIN / 2 })),
     blackout: { at: BLACKOUT_FIRST, until: -1, warned: false },
     firstKill: false, flags: {},
-    size: 1, rules: SIZES[1], mode: 'demo', over: false, winner: null, shake: 0, hurt: 0, slow: 0, matchId: ++matchCounter,
+    trails: [], decals: [], train: { at: TRAIN.first, on: false, warned: false, dir: 1, y: 0, hit: new Set() },
+    flow: newFlow(), night: null, stop: 0,
+    size: 1, type: 'duel', rules: MODES.duel, mode: 'demo', over: false, winner: null, shake: 0, hurt: 0, slow: 0, matchId: ++matchCounter,
   });
 }
-const cam = { x: MID_X, y: LANE_MID_Y, zoom: 1 };
+const cam = { x: MID_X, y: LANE_MID_Y, zoom: 1, punch: 0, kx: 0, ky: 0 };
 const view = { cw: 1, ch: 1, scale: 1, w: 1600, h: 960 };
 const ui = { paused: false, hover: null, marker: null, aim: -1, previewRange: 0, amove: false, cine: null };
 
@@ -23,6 +25,7 @@ const isSoft = u => u.kind !== 'tower' && u.kind !== 'beacon';      // everythin
 const isBlackout = () => state.time < state.blackout.until;
 const sees = (team, u) => u.team === team || !u.hidden;
 const has = (h, item) => h.items.includes(item);
+const newFlow = () => ({ v: 0, rank: 0, last: -99, chain: 0, chainAt: -99, closeAt: -99, closeCalls: 0, hitAt: 0 });     // see street.js
 const isPerson = u => !!u && u.kind === 'hero' && !u.ai;            // a real player, not a bot
 const nameOf = h => h.nick || h.def.name;
 
@@ -51,6 +54,7 @@ function refreshInvulnerable() {
     s.inner.invulnerable = s.outer.alive;
     s.beacon.invulnerable = s.inner.alive;
   }
+  if (state.night) for (const s of structuresOf(DUSK)) s.invulnerable = true;   // the Night Shift is only about your own Beacon
 }
 
 // Each hero of a team has its own place at home, so teammates do not stand on each other.
@@ -67,17 +71,21 @@ function makeHero(defId, team, aiCfg, slot = 0, opts = {}) {
   const def = HEROES[defId], f = homeSpot(team, slot);
   const h = baseUnit('hero', team, f.x, f.y, def.base.r);
   Object.assign(h, {
-    def, slot, level: 1, xp: 0, gold: START_GOLD, items: [], cds: [0, 0, 0, 0], mana: 0, maxMana: 1,
+    def, slot, level: 1, xp: 0, gold: state.rules.startGold || START_GOLD, items: [], cds: [0, 0, 0, 0], mana: 0, maxMana: 1,
     gadget: opts.gadget || def.gadget, gadgetCd: 0, stims: STIM.charges, stimCd: 0, look: Object.assign({}, def.look, opts.look),
     moveTarget: null, attackTarget: null, autoTarget: false, amove: null, hold: false, dash: null, recall: null, nav: null,
     respawn: 0, kills: 0, deaths: 0, assists: 0, lastHits: 0, lastHitHeroAt: -99, lastLoudAt: -99, zone: null,
     streak: 0, multi: 0, multiAt: -99, killTimes: [], mark: null, arc: 0, platesReady: true, secondAt: -999, staticT: 0,
-    sum: { hero: 0, build: 0, heal: 0, taken: 0, earned: 0 },
+    tape: { f: [], e: [] }, twins: [], twinCd: 0, twinUsed: 0, swaps: 0,          // see twin.js
+    mods: [], modPicks: 0, offer: null, flow: newFlow(), boomN: 0, backupAt: -999, trailAt: null, scale: 1,       // see street.js
+    casts: 0, steer: null, fire: false, shotAt: -9, gone: false,
+    sum: { hero: 0, build: 0, heal: 0, taken: 0, earned: 0, twin: 0 },
     hitBy: new Map(),   // enemy hero -> time of their last damage to this hero
     nick: opts.nick || '', guest: opts.guest || null, pointer: null,   // for real players: name, and the connection of a friend (see net.js)
     ai: aiCfg ? makeAi(aiCfg, slot) : null,
   });
   recomputeStats(h);
+  for (let i = 1; i < (opts.level || state.rules.level || 1); i++) levelUp(h, true);
   h.hp = h.maxHp; h.mana = h.maxMana;
   return h;
 }
@@ -94,6 +102,9 @@ function recomputeStats(h) {
     manaRegen += s.manaRegen || 0; hpRegen += s.hpRegen || 0;
     if (s.armor) armor *= 1 - s.armor;
   }
+  if (mod(h, 'giant')) hp *= 1.2;
+  if (mod(h, 'glass')) hp *= 0.88;
+  h.scale = mod(h, 'giant') ? 1.28 : 1; h.r = b.r * (mod(h, 'giant') ? 1.16 : 1);
   const gainHp = hp - h.maxHp, gainMana = mana - h.maxMana;
   h.maxHp = hp; h.maxMana = mana;
   if (h.alive && gainHp > 0) h.hp = Math.min(hp, h.hp + gainHp);
@@ -101,7 +112,7 @@ function recomputeStats(h) {
   h.hp = Math.min(h.hp, hp); h.mana = Math.min(h.mana, mana);
   Object.assign(h, {
     dmg, speed, asBonus: as, spellPower: sp, armorMul: armor, leech, crit, critMul, cdr, ultCdr, manaRegen, hpRegen,
-    range: b.range, atkCd: b.atkCd, projSpeed: b.projSpeed,
+    range: b.range + (mod(h, 'giant') ? 35 : 0), atkCd: b.atkCd, projSpeed: b.projSpeed,
   });
 }
 
@@ -283,7 +294,9 @@ function updateEvents(dt) {
     fxRing(p.x, p.y, 40, 340, 0.9, TEAM[ROGUE].main, 10); shockwave(p.x, p.y, 0.8);
     announce('The Warden is awake', 'Defeat it, and it will fight for your team', 'rogue'); sfx('alarm');
   }
-  for (const s of state.powers) {
+  for (let i = state.powers.length - 1; i >= 0; i--) {
+    const s = state.powers[i];
+    if (s.once && (!s.type || t > s.until)) { state.powers.splice(i, 1); continue; }     // a dropped power-up
     if (!s.type && t >= s.at) { s.type = pick(Object.keys(POWERS)); s.born = t; fxRing(s.x, s.y, 10, 80, 0.5, POWERS[s.type].color, 6); }
     if (!s.type) continue;
     const h = state.heroes.find(o => o.alive && dist(o, s) < o.r + 34);
@@ -301,15 +314,19 @@ function updateEvents(dt) {
     announce('Blackout', `Towers are offline for ${BLACKOUT_TIME} seconds`, 'dark'); sfx('powerdown');
   }
   if (b.until > 0 && t >= b.until) { b.until = -1; toast('The power is back. Towers are online again.'); sfx('powerup'); }
+  updateTrain(dt);
+  updateTrails();
 }
 
 /* =====================================================================
    Combat core
    ===================================================================== */
 const goldMul = h => (h.ai ? h.ai.cfg.goldMul : 1);
+// A turret and a Twin work for their owner.
+const actorOf = src => { while (src && src.owner) src = src.owner; return src; };
 const stunned = u => u.buffs.some(b => b.stun);
 const inRange = (u, t, extra = 0) => dist(u, t) <= u.range + t.r + extra;
-function earn(h, amount) { h.gold += amount; h.sum.earned += amount; }
+function earn(h, amount) { amount *= (state.rules.gold || 1) * (mod(h, 'spender') ? 1.2 : 1); h.gold += amount; h.sum.earned += amount; }
 
 function addBuff(u, buff) {
   if (!u.alive) return;
@@ -336,6 +353,7 @@ function updateBuffs(u, dt) {
 function moveSpeed(u) {
   let m = 1;
   for (const b of u.buffs) { if (b.slow) m *= 1 - b.slow; if (b.haste) m *= 1 + b.haste; }
+  if (u.mods && u.hp < u.maxHp * 0.35 && mod(u, 'adrenaline')) m *= 1.25;
   return u.speed * m;
 }
 function attackInterval(u) {
@@ -355,13 +373,14 @@ function heal(u, amount, quiet, by) {
 function dealDamage(src, tgt, amount, type, crit) {
   if (!tgt.alive || tgt.invulnerable || state.over) return 0;
   if (tgt.buffs.some(b => b.immune)) return 0;
-  const actor = src && src.owner ? src.owner : src;      // a turret works for its owner
-  const byHero = actor && actor.kind === 'hero';
+  const actor = actorOf(src), byHero = !!actor && actor.kind === 'hero';
   let dmg = amount;
   if (src) for (const b of src.buffs) if (b.power) dmg *= 1 + b.power;
   if (!isSoft(tgt)) dmg *= oldWalls();
   if (byHero && actor.def.id === 'blade' && tgt.kind === 'hero' && tgt.hp < tgt.maxHp * 0.4) dmg *= 1.2;
   if (tgt.kind === 'hero' && type !== 'true') dmg *= tgt.armorMul;
+  if (byHero && mod(actor, 'glass')) dmg *= 1.22;
+  if (tgt.kind === 'hero' && tgt.hp < tgt.maxHp * 0.35 && mod(tgt, 'adrenaline')) dmg *= 0.75;
   const full = dmg;
   for (const b of tgt.buffs) {
     if (b.shield > 0 && dmg > 0) {
@@ -373,10 +392,20 @@ function dealDamage(src, tgt, amount, type, crit) {
   tgt.hp -= dmg;
   tgt.flash = 0.12;
   tgt.lastDamagedAt = state.time;
+  // Everything that a person feels (numbers, shaking, sounds) is only for the person who plays this hero.
+  const people = [actor, tgt].filter(isPerson);
+  if (src && type !== 'dot') for (const q of people) forPlayer(q, () => jolt(tgt.id, Math.atan2(tgt.y - src.y, tgt.x - src.x), clamp(full / 12, 2, 11)));
   if (tgt.kind === 'hero') {
     if (tgt.recall) cancelRecall(tgt);
     tgt.sum.taken += full; tgt.platesReady = false;
-    if (byHero) { actor.lastHitHeroAt = state.time; actor.sum.hero += full; tgt.lastHeroDamageAt = state.time; tgt.hitBy.set(actor, state.time); }
+    if (byHero) {
+      actor.lastHitHeroAt = state.time; actor.sum.hero += full; tgt.lastHeroDamageAt = state.time; tgt.hitBy.set(actor, state.time);
+      if (src.kind === 'twin') actor.sum.twin += full;
+      flowHit(actor, type);
+      if (actor.alive && mod(actor, 'vampire')) heal(actor, full * 0.12, true);
+      if (tgt.hp > 0 && tgt.hp < tgt.maxHp * 0.12 && mod(actor, 'execute')) { tgt.hp = 0; addText(tgt.x, tgt.y - tgt.r - 60, 'DELETED', '#ff2e7e', 34, true); }
+    }
+    tgt.flow.v = Math.max(0, tgt.flow.v - full / tgt.maxHp * 45);
     forPlayer(tgt, () => hurtFlash(full / tgt.maxHp * 2.2, type === 'dot'));
   } else if (byHero && !isSoft(tgt)) actor.sum.build += full;
   if ((tgt.kind === 'neutral' || tgt.kind === 'boss') && byHero) alertCamp(tgt, actor);
@@ -387,9 +416,10 @@ function dealDamage(src, tgt, amount, type, crit) {
   if (byHero && actor.def.id === 'blade' && tgt.kind === 'hero' && actor.alive) heal(actor, full * 0.15, true);
   if (type === 'attack' && tgt.kind === 'hero' && src && isSoft(src) && src.alive && has(tgt, 'mirror')) dealDamage(tgt, src, full * 0.2, 'proc');
   // the number is shown to the player who made the damage, and to the player who took it
-  if (full >= 1) for (const q of [actor, tgt]) if (isPerson(q)) forPlayer(q, () => {
+  if (full >= 1) for (const q of people) forPlayer(q, () => {
+    if (crit && actor === q) { hitStop(0.045); kick(0.012, 0); }
     const color = tgt === q ? '#ff6b7d' : crit ? ACID : type === 'spell' ? '#8fe9ff' : type === 'dot' ? '#ff9d5c' : type === 'proc' ? '#c9b3ff' : '#ffffff';
-    addText(tgt.x + rand(-16, 16), tgt.y - tgt.r - 14, Math.round(full) + (crit ? '!' : ''), color, crit ? 34 : type === 'spell' ? 27 : type === 'dot' ? 17 : 22, !!crit);
+    damageText(tgt.id, tgt.x, tgt.y - tgt.r - 14, full, type, color, !!crit);
   });
   if (tgt.hp <= 0) {
     if (tgt.kind === 'hero' && has(tgt, 'second') && state.time - tgt.secondAt > 120) {
@@ -398,7 +428,8 @@ function dealDamage(src, tgt, amount, type, crit) {
       addBuff(tgt, { id: 'restart', dur: 1, immune: true });
       fxRing(tgt.x, tgt.y, 10, 200, 0.6, '#ff5b7d', 10); shockwave(tgt.x, tgt.y, 0.6); sfxAt('revive', tgt);
       forPlayer(tgt, () => toast('Second Heart: you are back with 30% health.', 'good'));
-    } else killUnit(tgt, src);
+    } else if (tgt.kind === 'hero' && mod(tgt, 'backup') && state.time - tgt.backupAt > 90) restoreBackup(tgt);
+    else killUnit(tgt, src);
   }
   return full;
 }
@@ -411,6 +442,7 @@ function attackLanded(h, tgt, extra) {
     if (!h.mark || h.mark.tgt !== tgt) h.mark = { tgt, n: 0 };
     if (++h.mark.n >= 3) { h.mark = null; dealDamage(h, tgt, 25 + 7 * h.level, 'proc'); fxRing(tgt.x, tgt.y, tgt.r + 30, tgt.r, 0.25, '#ffb04a', 5); }
   }
+  if (h.mods.length) modAttack(h, tgt);
   if (has(h, 'gauntlet') && ++h.arc >= 4) {
     h.arc = 0;
     if (tgt.alive && isSoft(tgt)) chainLightning(h, tgt, null, 40 + 6 * h.level, 3, 1, 'proc', tgt);
@@ -450,19 +482,24 @@ function chainLightning(h, from, first, dmg, jumps, falloff, type, skip) {
 }
 
 function killUnit(u, src) {
-  const actor = src && src.owner ? src.owner : src;
+  const actor = actorOf(src);
   const killer = actor && actor.kind === 'hero' ? actor : null;
   u.alive = false; u.hp = 0; u.buffs.length = 0; u.target = null;
+  if (u.kind === 'twin') { twinGone(u); if (killer) { earn(killer, 15); forPlayer(killer, () => addText(u.x, u.y - 34, '+15', '#ffe066', 20)); } return; }
   const small = u.kind === 'creep' || u.kind === 'neutral' || u.kind === 'turret';
   if (u.type === 'warden' || u.kind === 'boss') fxExplode(u.x, u.y, 150, TEAM[u.team].main);
   else if (small) { fxSparks(u.x, u.y, TEAM[u.team].main, 9, 230, 4); fxDebris(u.x, u.y, 5, TEAM[u.team].main); sfxAt('pop', u); }
+  if (u.kind !== 'turret') scorch(u.x, u.y, u.r * (small ? 1.5 : 2.2));
 
   if (u.kind === 'creep' || u.kind === 'neutral' || u.kind === 'turret') {
     if (u.kind === 'turret') { if (killer) earn(killer, 10); return; }
     if (killer) {
-      const g = Math.round(u.gold * goldMul(killer));
+      const g = Math.round(u.gold * goldMul(killer) * (1 + FLOW_GOLD * killer.flow.rank));
       earn(killer, g); killer.lastHits++;
-      forPlayer(killer, () => { addText(u.x, u.y - 34, '+' + g, '#ffe066', 22); sfx('coin'); fxCoins(u); if (killer.lastHits >= 80) setFlag('farm'); });
+      if (isPerson(killer)) flowLastHit(killer);
+      forPlayer(killer, () => { addText(u.x, u.y - 34, '+' + Math.round(g * (state.rules.gold || 1)), '#ffe066', 22 + Math.min(12, killer.flow.chain)); fxCoins(u); if (killer.lastHits >= 80) setFlag('farm'); });
+      if (killer.mods.length) modLastHit(killer, u);
+      if (state.night) state.night.kills++;
       for (const h of state.heroes) {
         if (h === killer || h.team !== killer.team || !h.alive || dist(h, u) >= SHARE_RANGE) continue;
         const part = Math.round(u.gold * state.rules.goldShare * goldMul(h));
@@ -495,14 +532,20 @@ function killUnit(u, src) {
     announce(team === DAWN ? 'The Warden is yours' : 'The enemy took the Warden', team === DAWN ? 'It walks down the road and breaks towers. +160 credits' : 'It walks to your towers. Stop it!', team === DAWN ? 'good' : 'bad');
   } else if (u.kind === 'hero') {
     u.deaths++;
-    u.respawn = 5 + 1.7 * u.level;
+    u.respawn = (5 + 1.7 * u.level) * (state.night ? 0.6 : 1);
+    if (u.oneLife) u.gone = true;
+    u.tape.f.length = u.tape.e.length = 0; u.steer = null;
+    for (const t of u.twins) if (t.alive) { t.alive = false; twinGone(t); }
     u.attackTarget = null; u.moveTarget = null; u.amove = null; u.dash = null; u.recall = null; u.nav = null; u.hidden = false;
     fxExplode(u.x, u.y, 60, u.look.accent); fxGhost(u, true);
-    for (const h of [u, killer]) forPlayer(h, () => bigMoment(u));
+    fxVoxels(u);
+    for (const h of [u, killer]) forPlayer(h, () => bigMoment(u, h === killer));
+    if (killer && src.kind === 'twin') forPlayer(killer, () => { setFlag('twin'); addText(u.x, u.y - u.r - 64, 'Twin kill', '#8dffcf', 32, true); });
     rewardHeroKill(u, killer);
   } else if (u.kind === 'tower') {
     for (const h of state.heroes) if (h.team !== u.team) { earn(h, 180); grantXp(h, 120); }
-    state.shake = 0.6;
+    state.shake = 0.6; hitStop(0.08); kick(0.05, 0.6);
+    for (const h of state.heroes) if (h.team !== u.team) addFlow(h, 25);
     fxExplode(u.x, u.y, 170, TEAM[u.team].main); shockwave(u.x, u.y, 1);
     sfxAt('boom2', u);
     if (u.team === DUSK && isBlackout()) setFlag('dark');
@@ -530,6 +573,8 @@ function rewardHeroKill(u, killer) {
     group.forEach((h, i) => {
       earn(h, Math.round((i === 0 ? prize : ASSIST_GOLD) * goldMul(h)));
       if (i === 0) h.kills++; else h.assists++;
+      if (mod(h, 'shell')) { addBuff(h, { id: 'shell', dur: 6, shield: h.maxHp * 0.22 }); fxRing(h.x, h.y, 90, 40, 0.4, '#d8f7ff', 6); }
+      if (isPerson(h)) { addFlow(h, i === 0 ? 38 : 22); h.twinCd = i === 0 ? 0 : Math.max(0, h.twinCd - 10); }
       grantXp(h, xp);
     });
     winner.streak++;
@@ -537,6 +582,7 @@ function rewardHeroKill(u, killer) {
     winner.multiAt = state.time;
     winner.killTimes.push(state.time);
     if (winner.killTimes.filter(t => state.time - t < 30).length >= 3) forPlayer(winner, () => setFlag('triple'));
+    if (state.train.hit.has(u) && state.time - u.trainAt < 3) for (const h of group) forPlayer(h, () => setFlag('gap'));
     const mine = winner.team === DAWN;
     const wiped = state.size > 1 && state.heroes.every(h => h.team !== u.team || !h.alive);
     const title = !state.firstKill ? 'First strike' : wiped ? (mine ? 'Enemy team wiped out' : 'Your team is wiped out') : MULTI[Math.min(3, winner.multi)] || STREAKS[winner.streak] || (lost >= 3 ? 'Shutdown' : null);
@@ -554,7 +600,7 @@ function rewardHeroKill(u, killer) {
     }
     for (const p of people) forPlayer(p, () => { if (u.team !== p.team) toast(`${heroLabel(u, true)} was defeated.`, 'good'); else if (u === p) toast('You were defeated.', 'bad'); });
   }
-  for (const p of people) forPlayer(p, () => { if (u === p) sfx('lose'); else if (u.team !== p.team) sfx('kill'); });
+  for (const p of people) forPlayer(p, () => { if (u === p) sfx('lose'); else if (u.team !== p.team) sfx(winner === p ? 'myKill' : 'kill'); });
   addFeed(winner, u);
 }
 // Both teams can have the same hero, so messages must say which one it is.
@@ -565,19 +611,23 @@ function heroLabel(h, start) {
   return `${start ? side[0].toUpperCase() + side.slice(1) : side} ${h.def.name}`;
 }
 
+function levelUp(h) {
+  h.level++;
+  recomputeStats(h);
+  if ((state.rules.modLevels || MOD_LEVELS).includes(h.level)) giveModPick(h);
+}
 function grantXp(h, amount) {
   if (h.level >= MAX_LEVEL) return;
-  h.xp += amount;
+  h.xp += amount * (state.rules.xp || 1);
   while (h.level < MAX_LEVEL && h.xp >= xpNeed(h.level)) {
     h.xp -= xpNeed(h.level);
-    h.level++;
-    recomputeStats(h);
+    levelUp(h);
     fxRing(h.x, h.y, 20, 110, 0.6, ACID, 6); fxPillar(h.x, h.y, ACID);
     forPlayer(h, () => {
       addText(h.x, h.y - h.r - 50, 'Level ' + h.level, ACID, 30, true);
       sfx('level');
       const i = h.def.abilities.findIndex(a => a.unlock === h.level);
-      if (i >= 0) toast(`Level ${h.level}: ${h.def.abilities[i].name} is ready. Press ${KEYS[i]}.`, 'good');
+      levelNews(h.level);
     });
   }
   if (h.level >= MAX_LEVEL) h.xp = 0;
@@ -595,7 +645,8 @@ function clampAim(h, ax, ay, range) {
   const d = aimDir(h, ax, ay), len = Math.min(d.len, range);
   return { x: h.x + d.x * len, y: h.y + d.y * len };
 }
-const cooldownOf = (h, ab) => ab.cd * (1 - h.cdr) * (ab.ult ? 1 - h.ultCdr : 1);
+const cooldownOf = (h, ab) => ab.cd * (state.rules.cd || 1) * (1 - h.cdr) * (ab.ult ? 1 - h.ultCdr : mod(h, 'quick') ? 0.8 : 1);
+const gadgetCdOf = h => GADGETS[h.gadget].cd * (state.rules.cd || 1);
 function canCast(h, i) {
   const ab = h.def.abilities[i];
   return h.alive && !stunned(h) && !h.dash && h.level >= ab.unlock && h.cds[i] <= 0 && h.mana >= ab.mana;
@@ -622,7 +673,10 @@ function castAbility(h, i, ax, ay) {
   if (h.recall) cancelRecall(h);
   getLoud(h);
   h.castAt = state.time;
+  noteCast(h, i, ax, ay);
   ab.cast(h, ax, ay);
+  if (h.mods.length) modCast(h, i);
+  h.casts++; if (ab.ult) forPlayer(h, () => kick(0.05, 0.2));
   if (h.def.id === 'mage') addBuff(h, { id: 'surge', dur: 6, empower: 20 + 6 * h.level });
   if (has(h, 'phase')) addBuff(h, { id: 'afterimage', dur: 1.5, haste: 0.2 });
   return true;
@@ -633,7 +687,8 @@ function useGadget(h, ax, ay) {
     if (h.alive && h.gadgetCd > 0) forPlayer(h, () => { toast(`${g.name} is ready in ${Math.ceil(h.gadgetCd)} seconds.`); sfx('deny'); });
     return false;
   }
-  h.gadgetCd = g.cd;
+  h.gadgetCd = gadgetCdOf(h);
+  noteEvent(h, 'gadget', { ax, ay });
   if (h.recall) cancelRecall(h);
   if (h.gadget !== 'overdrive') getLoud(h);
   g.cast(h, ax, ay);
@@ -680,6 +735,8 @@ function hurtFriend(h, range, self) {
 }
 // Hits everybody else in a circle. Buildings are safe from abilities.
 function blast(o) {
+  const own = actorOf(o.src);
+  if (own.mods && mod(own, 'big') && !o.sized) { o = Object.assign({}, o, { r: o.r * 1.25, dmg: o.dmg * 1.1, sized: true }); fxRing(o.x, o.y, o.r * 0.6, o.r, 0.35, '#ffffff', 4); }
   for (const u of state.units.slice()) {
     if (!u.alive || u.team === o.src.team || !isSoft(u)) continue;
     if (Math.hypot(u.x - o.x, u.y - o.y) <= o.r + u.r) {
@@ -702,28 +759,34 @@ function applyHit(o, u) {
 function spawnLine(o) {
   state.projectiles.push(Object.assign({ type: 'line', traveled: 0, hit: new Set(), team: o.src.team }, o));
 }
+const isFigure = u => u.kind === 'hero' || u.kind === 'twin';
 function spawnHoming(src, tgt, dmg, extra, crit) {
   const high = !isSoft(src);
+  if (isFigure(src)) state.fx.push({ type: 'muzzle', x: src.x + Math.cos(src.facing) * src.r * 1.5, y: src.y + Math.sin(src.facing) * src.r * 1.5, a: src.facing, life: 0.09, t: 0, color: src.look.accent });
   state.projectiles.push({
-    type: 'homing', src, tgt, dmg, extra, crit, team: src.team, big: high, speed: src.projSpeed, look: src.kind === 'hero' ? src.def.id : src.kind,
-    color: src.kind === 'hero' ? src.look.accent : TEAM[src.team].main,
+    type: 'homing', src, tgt, dmg, extra, crit, team: src.team, big: high, speed: src.projSpeed, look: isFigure(src) ? src.def.id : src.kind,
+    color: isFigure(src) ? src.look.accent : TEAM[src.team].main,
     x: src.x + (high ? 0 : Math.cos(src.facing) * src.r), y: src.y + (high ? -34 : Math.sin(src.facing) * src.r), a: src.facing,
   });
 }
 let aoeId = 1;
 function spawnAoe(o) {
+  const own = actorOf(o.src);
+  if (own.mods && mod(own, 'big')) { o.r *= 1.25; o.dmg *= 1.1; o.sized = true; }
   state.aoes.push(Object.assign({ id: aoeId++, t: 0, team: o.src.team }, o));
 }
-function makeTurret(h, x, y) {
+function makeTurret(by, x, y) {
+  const h = actorOf(by);         // a turret built by a Twin belongs to the real hero
   const mine = state.units.filter(u => u.alive && u.kind === 'turret' && u.owner === h);
   if (mine.length >= 2) killUnit(mine[0], null);
   const u = baseUnit('turret', h.team, x, y, 22);
-  Object.assign(u, { owner: h, type: 'turret', maxHp: 200 + 38 * h.level, dmg: spellDmg(h, 10, 2.6), atkCd: 0.7, range: 520, projSpeed: 1300, life: 18, speed: 0, facing: h.facing });
+  Object.assign(u, { owner: h, type: 'turret', maxHp: 200 + 38 * h.level, dmg: spellDmg(by, 10, 2.6), atkCd: 0.7, range: 520, projSpeed: 1300, life: 18, speed: 0, facing: by.facing });
   u.hp = u.maxHp;
   state.units.push(u);
   fxRing(x, y, 60, 24, 0.35, h.look.accent, 5); fxSparks(x, y, h.look.accent, 10, 200, 4);
 }
 function startDash(h, dx, dy, len, dur, onEnd) {
+  dodgeCheck(h);
   h.dash = { dx, dy, speed: len / dur, t: dur, onEnd };
   h.facing = Math.atan2(dy, dx); h.nav = null;
   if (h.recall) cancelRecall(h);
@@ -760,16 +823,59 @@ function fxExplode(x, y, r, color) {
   fxDebris(x, y, Math.min(24, 5 + r / 8), color); fxSmoke(x, y, Math.min(9, 2 + r / 22), r * 0.7, true);
   state.fx.push({ type: 'flash', x, y, r: r * 2.2, life: 0.35, t: 0, color });
 }
-function fxSlash(u, tgt, big) { state.fx.push({ type: 'slash', x: tgt.x, y: tgt.y, a: Math.atan2(tgt.y - u.y, tgt.x - u.x), r: (tgt.r + 8) * (big ? 1.9 : 1), life: big ? 0.35 : 0.18, t: 0, color: u.kind === 'hero' ? u.look.accent : TEAM[u.team].light, flip: Math.random() < 0.5 ? -1 : 1, big }); }
+function fxSlash(u, tgt, big) { state.fx.push({ type: 'slash', x: tgt.x, y: tgt.y, a: Math.atan2(tgt.y - u.y, tgt.x - u.x), r: (tgt.r + 8) * (big ? 1.9 : 1), life: big ? 0.35 : 0.18, t: 0, color: isFigure(u) ? u.look.accent : TEAM[u.team].light, flip: Math.random() < 0.5 ? -1 : 1, big }); }
 function fxGhost(h, dead) { state.fx.push({ type: 'ghost', h, x: h.x, y: h.y, facing: h.facing, life: dead ? 0.9 : 0.35, t: 0, dead }); }
 function fxBeam(x, y, x2, y2, color, width, life) { state.fx.push({ type: 'beam', x, y, x2, y2, color, width, life, t: 0 }); }
 function fxCrack(x, y, r) { state.fx.push({ type: 'crack', x, y, r, life: 2.2, t: 0, seed: Math.floor(Math.random() * 1e6) }); }
 function fxPillar(x, y, color) { state.fx.push({ type: 'pillar', x, y, color, life: 0.8, t: 0 }); }
 function fxCoins(u) { for (let i = 0; i < 4; i++) state.fx.push({ type: 'coin', x: u.x + rand(-14, 14), y: u.y + rand(-14, 14), life: rand(0.35, 0.55), t: 0 }); }
-// A hero falls: a short slow motion for the people in this fight. Not online, because friends play in the same time.
-function bigMoment(u) { if (!net.on) state.slow = 0.35; shockwave(u.x, u.y, 0.9); state.shake = Math.max(state.shake, 0.35); }
+// A hero falls: a short slow motion for the people in this fight.
+function bigMoment(u, won) { slowTime(won ? 0.5 : 0.35); hitStop(0.09); shockwave(u.x, u.y, 0.9); kick(0.07, 0.35); }
 function hurtFlash(k, quiet) { state.hurt = Math.min(1, state.hurt + k); if (!quiet) sfx('hurt'); }
 function setFlag(name) { state.flags[name] = true; }          // something for the achievements
+// Slow motion and very short stops change the time of the match. Friends play in the same time, so there are none online.
+function slowTime(sec) { if (!net.on) state.slow = sec; }
+function hitStop(sec) { if (!net.on) state.stop = Math.max(state.stop, sec); }
+// The camera jumps closer for a moment and shakes. x: where it happens, so somebody far away does not feel it.
+function kick(punch, shake, x) {
+  if (!state.player || (x != null && Math.abs(x - cam.x) > 900)) return;
+  cam.punch = Math.max(cam.punch, punch); state.shake = Math.max(state.shake, shake);
+}
+function recoil(a) { cam.kx -= Math.cos(a) * 2.2; cam.ky -= Math.sin(a) * 2.2; }
+// A new level. The key names are different for every player, so each computer makes its own text.
+function levelNews(level) {
+  const list = state.player.def.abilities, i = list.findIndex(a => a.unlock === level);
+  if (i >= 0) toast(`Level ${level}: ${list[i].name} is ready. Press ${keyName(i)}.`, 'good');
+}
+// A hero breaks into small cubes of light that fly up.
+function fxVoxels(h) {
+  const n = reducedMotion ? 8 : 34;
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, TAU), d = rand(0, h.r * 1.1);
+    state.fx.push({ type: 'voxel', x: h.x + Math.cos(a) * d, y: h.y + Math.sin(a) * d, z: rand(0, 20), vz: rand(60, 330), vx: Math.cos(a) * rand(5, 70), vy: Math.sin(a) * rand(5, 70), life: rand(0.6, 1.5), t: -rand(0, 0.25), size: rand(4, 11), color: pick([h.look.accent, h.look.accent, '#ffffff', TEAM[h.team].main]) });
+  }
+}
+function scorch(x, y, r) { if (state.mode === 'demo' && state.decals.length > 20) return; state.decals.push({ x, y, r, at: state.time, a: rand(0, TAU), seed: Math.floor(Math.random() * 1e6) }); if (state.decals.length > 70) state.decals.shift(); }
+// The picture of a unit is pushed away from the attacker for a moment. Its real place does not change. a: the direction
+function jolt(id, a, power) {
+  const u = state.units.find(o => o.id === id);
+  if (!u || !isSoft(u)) return;
+  u.jx = clamp((u.jx || 0) + Math.cos(a) * power, -16, 16); u.jy = clamp((u.jy || 0) + Math.sin(a) * power, -16, 16);
+  if (u === state.player) { cam.kx += Math.cos(a) * power * 0.7; cam.ky += Math.sin(a) * power * 0.7; }
+}
+function settleJolt(u, dt) {
+  if (!u.jx && !u.jy) return;
+  const k = Math.exp(-dt * 16);
+  u.jx *= k; u.jy *= k;
+  if (Math.abs(u.jx) + Math.abs(u.jy) < 0.2) u.jx = u.jy = 0;
+}
+// Many small hits of one kind on one target (id) become one number that grows.
+function damageText(id, x, y, amount, type, color, crit) {
+  const last = state.texts.find(t => t.of === id && t.kind === type && !t.crit && t.t < 0.4);
+  if (last && !crit) { last.sum += amount; last.text = String(Math.round(last.sum)); last.t = 0.05; last.size = Math.min(40, last.size + 1.6); return; }
+  addText(x + rand(-16, 16), y, Math.round(amount) + (crit ? '!' : ''), color, crit ? 36 : type === 'spell' ? 27 : type === 'dot' ? 17 : 22, crit);
+  Object.assign(state.texts[state.texts.length - 1], { of: id, kind: type, sum: amount, crit });
+}
 function shockwave(x, y, power) { if (!reducedMotion) state.shocks.push({ x, y, t: 0, life: 0.7, power }); }
 function addText(x, y, text, color, size, pop) { state.texts.push({ x, y, text: String(text), color, size: size || 22, t: 0, life: pop ? 1.15 : 0.9, pop, vx: rand(-14, 14) }); }
 
@@ -791,22 +897,23 @@ function tryAttack(u, tgt) {
   u.facing = Math.atan2(tgt.y - u.y, tgt.x - u.x);
   if (u.atkTimer > 0) return;
   u.atkTimer = attackInterval(u);
-  u.swing = 0.18;
+  u.swing = 0.18; u.shotAt = state.time;
   let dmg = u.dmg, extra = 0, crit = false;
   if (u.kind === 'creep' && !isSoft(tgt)) dmg *= u.siegeMul;
   if (u.kind === 'hero') {
-    getLoud(u);
+    getLoud(u); noteEvent(u, 'attack', { tgt });
+    if (u.projSpeed) forPlayer(u, () => recoil(u.facing));
     if (u.crit > 0 && isSoft(tgt) && Math.random() < u.crit) { crit = true; dmg *= u.critMul; }
     for (const b of u.buffs) if (b.empower) { extra += b.empower; b.t = 0; }
   }
   if (u.projSpeed) {
     spawnHoming(u, tgt, dmg, extra, crit);
-    if (u.kind === 'hero') sfxAt(u.def.id === 'archer' ? 'bow' : 'shoot', u); else if (u.kind === 'turret') sfxAt('pew', u);
+    if (isFigure(u)) sfxAt(u.def.id === 'archer' ? 'bow' : 'shoot', u); else if (u.kind === 'turret') sfxAt('pew', u);
   } else {
     dealDamage(u, tgt, dmg, 'attack', crit);
     attackLanded(u, tgt, extra);
     fxSlash(u, tgt, crit || extra > 0);
-    if (u.kind === 'hero') sfxAt(crit ? 'crit' : u.def.id === 'blade' ? 'slice' : 'hit', u);
+    if (isFigure(u)) sfxAt(crit ? 'crit' : u.def.id === 'blade' ? 'slice' : 'hit', u);
   }
 }
 
@@ -870,6 +977,7 @@ function heroPassives(h, dt) {
 }
 
 function updateHero(h, dt) {
+  if (h.gone) return;
   if (!h.alive) {
     if (h.ai && Math.floor(h.respawn) !== Math.floor(h.respawn - dt)) aiShop(h);   // once per second
     h.respawn -= dt;
@@ -883,6 +991,7 @@ function updateHero(h, dt) {
   earn(h, PASSIVE_GOLD * goldMul(h) * dt);
   for (let i = 0; i < 4; i++) if (h.cds[i] > 0) h.cds[i] = Math.max(0, h.cds[i] - dt);
   h.gadgetCd = Math.max(0, h.gadgetCd - dt); h.stimCd = Math.max(0, h.stimCd - dt);
+  h.twinCd = Math.max(0, h.twinCd - dt * (1 + FLOW_TWIN * h.flow.rank) / (state.rules.cd || 1));
   h.atkTimer -= dt;
   h.swing = Math.max(0, h.swing - dt);
   heroPassives(h, dt);
@@ -927,6 +1036,7 @@ function updateHero(h, dt) {
     }
   }
 
+  if (h.steer) { steerHero(h, dt); return; }      // moved with W A S D
   let t = h.attackTarget;
   if (t && (!t.alive || t.invulnerable || !sees(h.team, t))) { t = h.attackTarget = null; h.autoTarget = false; }
   if (t && h.autoTarget && !inRange(h, t, 160)) { t = h.attackTarget = null; h.autoTarget = false; }
@@ -941,6 +1051,15 @@ function updateHero(h, dt) {
     if (n) { h.attackTarget = n; h.autoTarget = true; }
     else if (h.amove && walkTo(h, h.amove.x, h.amove.y, dt)) h.amove = null;
   }
+}
+
+function steerHero(h, dt) {
+  h.moveTarget = null; h.amove = null; h.attackTarget = null; h.nav = null; h.hold = false;
+  const slow = state.time - h.shotAt < 0.22 ? 0.5 : 1;       // a short stop with every shot
+  stepToward(h, h.x + h.steer.x * 300, h.y + h.steer.y * 300, dt * slow);
+  const t = h.fire && fireTarget(h);
+  if (t) tryAttack(h, t);
+  else if (state.time - h.shotAt < 0.2 && h.fire) h.facing = h.lastAim || h.facing;
 }
 
 function pickCreepTarget(c) {
@@ -1076,7 +1195,7 @@ function updateProjectiles(dt) {
         const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy), step = p.speed * dt;
         if (d <= step + t.r * 0.6) {
           dealDamage(p.src, t, p.dmg, 'attack', p.crit);
-          if (p.src.kind === 'hero') attackLanded(p.src, t, p.extra);
+          if (p.src.kind === 'hero' && !p.bounce) attackLanded(p.src, t, p.extra);
           fxSparks(t.x, t.y, p.color, p.big ? 10 : p.crit ? 9 : 3, p.crit ? 300 : 170, 4);
           if (p.big) fxRing(t.x, t.y, 6, 46, 0.22, p.color, 5);
           done = true;
@@ -1116,7 +1235,9 @@ function updateAoes(dt) {
       if (a.style === 'quake') { fxCrack(a.x, a.y, a.r * 0.9); fxDebris(a.x, a.y, 16, '#8a90a8'); }
       state.fx.push({ type: 'flash', x: a.x, y: a.y, r: a.r * 1.2, life: 0.3, t: 0, color: col });
       if (a.big) { state.shake = Math.max(state.shake, Math.abs(a.x - cam.x) < 1000 ? 0.4 : 0); shockwave(a.x, a.y, 0.8); }
-      sfxAt(a.style === 'ice' ? 'ice' : 'boom', a);
+      if (a.style !== 'pop') scorch(a.x, a.y, a.r * 0.7);
+      if (a.big) kick(0.035, 0, a.x);
+      sfxAt(a.style === 'ice' ? 'ice' : a.style === 'pop' ? 'pop' : 'boom', a);
     }
   }
   for (let i = state.lasers.length - 1; i >= 0; i--) {
@@ -1144,6 +1265,8 @@ function updateFx(dt) {
     f.t += dt;
     if (f.type === 'spark') { f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= 0.92; f.vy *= 0.92; }
     else if (f.type === 'debris') { f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.vz -= 620 * dt; f.rot += f.spin * dt; if (f.z < 0) { f.z = 0; f.vz *= -0.35; f.vx *= 0.5; f.vy *= 0.5; f.spin *= 0.5; } }
+    else if (f.type === 'voxel') { if (f.t > 0) { f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.vz += 90 * dt; } }
+    else if (f.type === 'casing') { f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.vz -= 700 * dt; f.rot += 18 * dt; if (f.z < 0) { f.z = 0; f.vz *= -0.4; f.vx *= 0.5; f.vy *= 0.5; } }
     else if (f.type === 'smoke') { f.x += f.vx * dt; f.y += f.vy * dt; }
     if (f.t >= f.life) state.fx.splice(i, 1);
   }
@@ -1161,7 +1284,7 @@ function updateFx(dt) {
 function resolveCollisions() {
   // Sorted from left to right, so each unit only looks at the ones close to it.
   const mob = [];
-  for (const u of state.units) if (u.alive && isSoft(u)) mob.push(u);
+  for (const u of state.units) if (u.alive && isSoft(u) && u.kind !== 'twin') mob.push(u);
   mob.sort((a, b) => a.x - b.x);
   const weight = u => (u.kind === 'boss' || u.kind === 'turret' ? 60 : u.type === 'warden' ? 20 : u.kind === 'hero' ? 3 : u.type === 'enforcer' ? 4 : 1);
   for (let i = 0; i < mob.length; i++) {
@@ -1267,8 +1390,11 @@ function nextBuy(h, build) {
 function update(dt) {
   if (state.over) { updateFx(dt); return; }
   state.time += dt;
-  state.waveTimer -= dt;
-  if (state.waveTimer <= 0) { spawnWave(); state.waveTimer = WAVE_EVERY; }
+  if (state.night) updateNight(dt);
+  else {
+    state.waveTimer -= dt;
+    if (state.waveTimer <= 0) { spawnWave(); state.waveTimer = WAVE_EVERY; }
+  }
   refreshInvulnerable();
   updateHidden();
   updateEvents(dt);
@@ -1288,6 +1414,7 @@ function update(dt) {
     else if (!u.alive) continue;
     else if (u.kind === 'creep') updateCreep(u, dt);
     else if (u.kind === 'turret') updateTurret(u, dt);
+    else if (u.kind === 'twin') updateTwin(u, dt);
     else if (u.team === ROGUE) updateNeutral(u, dt);
     else updateTower(u, dt);
   }
@@ -1295,7 +1422,10 @@ function update(dt) {
   updateProjectiles(dt);
   updateAoes(dt);
   updateFx(dt);
+  updateFlow(dt);
+  for (const h of state.heroes) if (h.alive) recordTape(h);
   for (const u of units) {
+    settleJolt(u, dt);
     u.vx = (u.x - u.px) / dt; u.vy = (u.y - u.py) / dt;
     u.px = u.x; u.py = u.y;
     if (!u.alive && u.kind !== 'hero' && isSoft(u)) dead = true;
@@ -1319,9 +1449,12 @@ function draftTeam(first, size, avoid) {
   return team;
 }
 function newMatch(mode, opts = {}) {
-  const size = opts.size || 1;
+  const type = MODES[opts.type] ? opts.type : 'team', rules = MODES[type], size = rules.size;
   resetState();
-  state.mode = mode; state.size = size; state.rules = SIZES[size]; state.diff = opts.diff || 'normal';
+  state.mode = mode; state.type = type; state.diff = opts.diff || 'normal'; state.size = size; state.rules = rules;
+  if (rules.bossFirst) state.bossAt = rules.bossFirst;
+  if (rules.darkFirst) state.blackout.at = rules.darkFirst;
+  if (rules.night) { state.night = newNight(); state.bossAt = Infinity; }
   for (const team of [DAWN, DUSK]) {
     const L = structureLayout(team);
     state.struct[team] = {
@@ -1335,7 +1468,7 @@ function newMatch(mode, opts = {}) {
   const foeCfg = DIFFS[opts.diff || 'normal'], mateCfg = Object.assign({}, foeCfg, { goldMul: 1 }), play = mode === 'play';
   // The real players are the first heroes of the left team. opts.crew: a list of them, when friends play together.
   const people = !play ? [] : opts.crew || [{ hero: opts.hero, gadget: opts.gadget, paint: opts.paint }];
-  const crews = opts.teams || [draftTeam(people.map(q => q.hero), size), draftTeam([], size, size === 1 ? opts.hero : null)];
+  const crews = opts.teams || [draftTeam(people.map(q => q.hero), size), rules.night ? [] : draftTeam([], size, size === 1 ? opts.hero : null)];
   state.heroes = []; state.mateCfg = mateCfg;
   crews.forEach((ids, team) => ids.forEach((id, i) => {
     const who = team === DAWN && people[i];
@@ -1343,7 +1476,9 @@ function newMatch(mode, opts = {}) {
     state.heroes.push(h);
   }));
   state.player = play ? state.heroes[opts.me || 0] : null;
+  if (state.player) state.flow = state.player.flow;       // the Flow that is on the screen
   state.units.push(...state.heroes);
   refreshInvulnerable();
-  ui.paused = false; ui.hover = null; ui.marker = null; ui.previewRange = 0; ui.aim = -1; ui.amove = false; ui.cine = null; ui.queued = null;
+  ui.paused = false; ui.hover = null; ui.marker = null; ui.previewRange = 0; ui.aim = -1; ui.amove = false; ui.cine = null; ui.queued = null; ui.offer = null; ui.offerAt = 0; ui.lastMod = null;
+  Object.assign(cam, { punch: 0, kx: 0, ky: 0 });
 }

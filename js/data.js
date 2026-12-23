@@ -1,7 +1,7 @@
 'use strict';
 /* =====================================================================
    Helpers, world layout and all game numbers.
-   Files load in this order: data, game, bots, audio, post, world, units, ui, main.
+   Files load in this order: data, game, twin, street, bots, audio, post, world, units, juice, portraits, ui, main.
    They share one global scope, so there is nothing to build.
    ===================================================================== */
 const TAU = Math.PI * 2;
@@ -143,6 +143,9 @@ const CREEPS = {
   ranged: { hp: 220, dmg: 21, atkCd: 1.25, range: 360, speed: 205, r: 15, gold: 18, xp: 32, projSpeed: 800 },
   siege:  { hp: 650, dmg: 30, atkCd: 1.8,  range: 400, speed: 190, r: 25, gold: 45, xp: 65, projSpeed: 700, siegeMul: 2.2 },
   warden: { hp: 2600, dmg: 85, atkCd: 1.5, range: 130, speed: 165, r: 56, gold: 160, xp: 220, siegeMul: 2.6 },
+  // only in the Night Shift
+  scrap:  { hp: 170, dmg: 14, atkCd: 1.0,  range: 230, speed: 275, r: 15, gold: 14, xp: 24, projSpeed: 750 },
+  enforcer: { hp: 1000, dmg: 46, atkCd: 1.4, range: 90, speed: 180, r: 32, gold: 60, xp: 95, siegeMul: 1.4 },
 };
 const NEUTRALS = {
   scrap:    { name: 'Scrap Drone', hp: 300, dmg: 17, atkCd: 1.1, range: 260, speed: 220, r: 17, gold: 24, xp: 38, projSpeed: 750 },
@@ -158,13 +161,19 @@ const DIFFS = {
   chrome: { label: 'Full Chrome', note: 'Almost perfect enemies with 35% more money. Good luck.', dodge: 0.95, think: 0.1, aimErr: 0.015, cast: 1, lastHit: 1, retreatAt: 0.32, aggro: 0.1, goldMul: 1.35, rep: 2.2 },
 };
 
-// Match sizes. The key is the number of heroes on each team.
+// Match types. size: heroes on each team.
 // xpShare: how much XP each hero gets when 1, 2 or 3 teammates stand near a dying drone.
 // goldShare: part of the drone money that teammates near the last hit also get.
-const SIZES = {
-  1: { label: '1v1 Duel', note: 'You against one enemy hero.', buildingHp: 1.45, bossHp: 0.8, xpShare: [1], goldShare: 0 },
-  3: { label: '3v3 Team fight', note: 'You and two bot teammates against three enemy heroes.', buildingHp: 3.8, bossHp: 1.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
+// gold, xp: everybody gets this many times more. cd: abilities need this part of their normal time.
+const MODES = {
+  duel:  { label: '1v1', size: 1, note: 'You against one enemy hero.', buildingHp: 1.45, bossHp: 0.8, xpShare: [1], goldShare: 0 },
+  team:  { label: '3v3', size: 3, note: 'You and two bot teammates against three enemy heroes.', buildingHp: 3.8, bossHp: 1.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
+  rush:  { label: 'Rush', size: 3, note: 'A fast 3v3. Start at level 3, abilities are ready much sooner, and you get twice as many mods.', buildingHp: 2.3, bossHp: 1.2, xpShare: [1, 0.8, 0.7], goldShare: 0.5,
+    level: 3, startGold: 1000, gold: 1.6, xp: 1.5, cd: 0.62, modLevels: [3, 5, 7, 9, 11, 13, 15, 17], bossFirst: 120, darkFirst: 180 },
+  night: { label: 'Night Shift', size: 1, night: true, note: 'You alone against wave after wave. Protect your Beacon as long as you can.', buildingHp: 2.4, bossHp: 1, xpShare: [1], goldShare: 0,
+    level: 2, startGold: 800, gold: 1, xp: 1, cd: 0.8, modLevels: [], darkFirst: 240 },
 };
+const MOD_LEVELS = [3, 7, 11, 15];
 const SHARE_RANGE = 1100;   // teammates this close to a dying drone share its rewards
 const HELP_TIME = 8;        // seconds: damage newer than this counts as help with a kill
 const KILL_GOLD = 220, ASSIST_GOLD = 110, BOUNTY = 60, FIRST_KILL_GOLD = 80;
@@ -175,6 +184,7 @@ const KILL_GOLD = 220, ASSIST_GOLD = 110, BOUNTY = 60, FIRST_KILL_GOLD = 80;
 const GADGETS = {
   blink:   { name: 'Phase Jump', icon: 'blink', cd: 80, range: 380, desc: () => 'Jump at once toward the pointer. It also goes through walls.',
     cast(h, ax, ay) {
+      dodgeCheck(h);
       const a = clampAim(h, ax, ay, 380), p = freeSpot(a.x, a.y, 26);
       fxGhost(h); fxRing(h.x, h.y, 60, 10, 0.3, TEAM[h.team].light, 5);
       h.x = p.x; h.y = p.y; h.px = p.x; h.py = p.y; h.nav = null;
@@ -193,7 +203,7 @@ const GADGETS = {
       for (const u of state.units) if (u.alive && u.team !== h.team && isSoft(u) && dist(u, h) < 280 + u.r) {
         for (const b of u.buffs) if (b.shield) b.t = 0;
         addBuff(u, { id: 'stun', dur: 1, stun: true });
-        if (u.kind === 'hero') { u.lastHeroDamageAt = state.time; u.hitBy.set(h, state.time); }
+        if (u.kind === 'hero') { u.lastHeroDamageAt = state.time; u.hitBy.set(actorOf(h), state.time); }
       }
       fxRing(h.x, h.y, 20, 280, 0.45, '#8fb8ff', 9); shockwave(h.x, h.y, 0.7);
     } },
@@ -211,6 +221,86 @@ const POWERS = {
   power:  { name: 'Overclock', color: '#ff5b3d', text: 'You deal 30% more damage for 12 seconds.', take(h) { addBuff(h, { id: 'p-power', dur: 12, power: 0.3 }); } },
   repair: { name: 'Med Kit', color: '#6dffb0', text: 'You get 40% of your health and energy.', take(h) { heal(h, h.maxHp * 0.4); h.mana = Math.min(h.maxMana, h.mana + h.maxMana * 0.4); } },
   shield: { name: 'Aegis', color: '#8fd8ff', text: 'A strong shield protects you for 12 seconds.', take(h) { addBuff(h, { id: 'p-shield', dur: 12, shield: 160 + 35 * h.level }); } },
+};
+
+/* =====================================================================
+   Your Twin (key Space). Every hero has one.
+   The first press: a copy of you does again what you did in the last seconds.
+   The second press: you change places with the copy, and it explodes where you stood.
+   ===================================================================== */
+const TWIN = {
+  name: 'Twin', icon: 'twin', memory: 5, cd: 26, power: 0.5, hp: 0.4, radius: 190, delay: 0.32,
+  blast: h => spellDmg(h, 60, 15),
+  desc: h => `A copy of you does again everything you did in the last ${memoryOf(h)} seconds: walks, attacks, abilities. It deals ${Math.round(twinPower(h) * 100)}% of your damage. Press again to change places with it. It explodes where you stood and deals ${TWIN.blast(h)} damage.`,
+};
+
+/* =====================================================================
+   Flow: a combo meter for the player. Last hits, hits on heroes, kills and close calls fill it.
+   Each step gives more credits from drones, and the Twin comes back sooner.
+   ===================================================================== */
+const FLOW = [
+  { name: '', at: 0, color: '#a9b3dc' },
+  { name: 'Warm', at: 20, color: '#1fe5ff' },
+  { name: 'Hot', at: 45, color: '#f6ff4a' },
+  { name: 'On fire', at: 70, color: '#ff8a2e' },
+  { name: 'Unreal', at: 95, color: '#ff2e7e' },
+];
+const FLOW_GOLD = 0.1, FLOW_TWIN = 0.25;       // for each step
+
+/* =====================================================================
+   The Night Express: a train that runs along the canal and crosses the road
+   ===================================================================== */
+const TRAIN = { first: 75, again: 55, warn: 3.6, speed: 2500, length: 1500, half: 52, hero: 0.42, big: 0.2 };
+const trackX = y => MID_X + 23 * Math.sin(y / 150 + 0.6);
+
+/* =====================================================================
+   Mods: at some levels you choose 1 of 3. They change how you play until the end of the match.
+   tier: 1 often, 2 sometimes, 3 rare
+   ===================================================================== */
+const MODS = {
+  hot:      { name: 'Hot Ammo', icon: 'flame', tier: 1, text: 'Your attacks set enemies on fire for 3 seconds.' },
+  double:   { name: 'Double Tap', icon: 'double', tier: 1, text: 'Your attacks have a 25% chance to hit a second time.' },
+  quick:    { name: 'Quick Hands', icon: 'dash', tier: 1, text: 'Your first three abilities are ready 20% sooner.' },
+  big:      { name: 'Big Boom', icon: 'aoeSelf', tier: 1, text: 'Your explosions are 25% larger and deal 10% more damage.' },
+  zapper:   { name: 'Static Step', icon: 'bolt', tier: 1, text: 'After each ability, lightning hits up to 3 enemies near you.' },
+  giant:    { name: 'Giant', icon: 'titan', tier: 1, text: 'You grow! +20% health and more reach.' },
+  spender:  { name: 'Side Job', icon: 'coin', tier: 1, text: 'You get 20% more credits from everything.' },
+  shell:    { name: 'Trophy Shield', icon: 'shield', tier: 1, text: 'Each kill or assist gives you a strong shield for 6 seconds.' },
+  ricochet: { name: 'Ricochet', icon: 'ricochet', tier: 2, text: 'Your attacks jump to one more enemy for 60% damage.' },
+  boom:     { name: 'Boom Rounds', icon: 'burst', tier: 2, text: 'Every 4th attack explodes.' },
+  chain:    { name: 'Chain Reaction', icon: 'chain', tier: 2, text: 'Drones you finish explode and hurt other enemies near them.' },
+  trail:    { name: 'Light Trail', icon: 'trail', tier: 2, text: 'You leave a line of light behind you. It burns enemies.' },
+  loot:     { name: 'Lucky Loot', icon: 'gift', tier: 2, text: 'Drones you finish sometimes drop a power-up.' },
+  execute:  { name: 'Delete Key', icon: 'skull', tier: 2, text: 'Enemy heroes below 12% health fall at once when you hit them.' },
+  glass:    { name: 'Glass Cannon', icon: 'shard', tier: 2, text: 'You deal 22% more damage, but you have 12% less health.' },
+  reload:   { name: 'Free Reload', icon: 'reload', tier: 2, text: 'Each ability has a 25% chance to be ready again at once.' },
+  vampire:  { name: 'Vampire Chip', icon: 'leech', tier: 2, text: 'All your damage to heroes heals you for 12%.' },
+  adrenaline: { name: 'Adrenaline', icon: 'buff', tier: 2, text: 'Below 35% health you run 25% faster and take 25% less damage.' },
+  perfect:  { name: 'Perfect Copy', icon: 'twin', tier: 2, twin: true, text: 'Your Twin deals 90% of your damage, not 50%.' },
+  memory:   { name: 'Long Memory', icon: 'tape', tier: 2, twin: true, text: 'Your Twin remembers 8 seconds, and it is ready 20% sooner.' },
+  bomb:     { name: 'Bomb Twin', icon: 'bomb', tier: 2, twin: true, text: 'The Twin explosion is much bigger. Your Twin also explodes when its time is over.' },
+  crowd:    { name: 'Crowd', icon: 'team', tier: 3, twin: true, text: 'Two Twins come out, one after the other.' },
+  backup:   { name: 'Backup File', icon: 'second', tier: 3, twin: true, text: 'When you would fall, you jump 5 seconds back in time with 35% health. Works again after 90 seconds.' },
+};
+const TIERS = [null, { name: 'Common', color: '#8fb8ff', weight: 1 }, { name: 'Rare', color: '#c98bff', weight: 0.8 }, { name: 'Legendary', color: '#ffd23d', weight: 0.35 }];
+
+/* =====================================================================
+   Night Shift: one hero against waves of machines
+   ===================================================================== */
+const NIGHT = {
+  pause: 9, limit: 48, spawnX: MID_X + 620,
+  grow: n => 0.85 + 0.07 * (n - 1) + 0.008 * (n - 1) * (n - 1),
+  // what comes in wave n
+  list(n) {
+    const out = [], add = (type, count) => { for (let i = 0; i < Math.floor(count); i++) out.push(type); };
+    add('melee', 4 + n * 0.6); add('ranged', 1 + n * 0.45);
+    if (n % 2 === 0) add('scrap', 2 + n * 0.7);
+    if (n >= 3) add('siege', (n - 1) / 3);
+    if (n >= 4) add('enforcer', (n - 1) / 3);
+    if (n % 5 === 0) add('warden', 1 + Math.floor(n / 15));
+    return out;
+  },
+  hunters: n => (n % 3 === 0 ? Math.min(3, 1 + Math.floor(n / 9)) : 0),    // enemy heroes who come with the wave
 };
 
 const xpNeed = level => 90 + 55 * (level - 1);
@@ -532,4 +622,10 @@ const ACHIEVEMENTS = {
   farm:     { name: 'Scrap Dealer', text: 'Make 80 last hits in one match.' },
   fast:     { name: 'Express Delivery', text: 'Win in less than 8 minutes.' },
   everyone: { name: 'Full Roster', text: 'Win with every hero.' },
+  twin:     { name: 'Two of Me', text: 'Your Twin defeats an enemy hero.' },
+  gap:      { name: 'Mind the Gap', text: 'An enemy hero you hit is caught by the Night Express.' },
+  unreal:   { name: 'Unreal', text: 'Reach the highest Flow.' },
+  dodge:    { name: 'Close Call', text: 'Make 5 close calls in one match.' },
+  night10:  { name: 'Night Owl', text: 'Reach wave 10 in the Night Shift.' },
+  night20:  { name: 'Until Sunrise', text: 'Reach wave 20 in the Night Shift.' },
 };

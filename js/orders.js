@@ -23,7 +23,7 @@ function forPlayer(h, fn) {
 }
 
 function clearOrders(h) {
-  h.attackTarget = null; h.autoTarget = false; h.moveTarget = null; h.amove = null; h.hold = false;
+  h.attackTarget = null; h.autoTarget = false; h.moveTarget = null; h.amove = null; h.hold = false; h.steer = null; h.fire = false;
   if (h.recall) cancelRecall(h);
 }
 const ORDERS = {
@@ -43,6 +43,18 @@ const ORDERS = {
   cast(h, i, x, y) { if (h.def.abilities[i]) castAbility(h, i, x, y); },
   gadget(h, x, y) { useGadget(h, x, y); },
   stim(h) { useStim(h); },
+  twin(h) { useTwin(h); },
+  mod(h, id) {
+    if (pickMod(h, id)) forPlayer(h, () => { sfx('mod'); toast(`${MODS[id].name}: ${MODS[id].text}`, 'good'); shockwave(h.x, h.y, 0.5); });
+  },
+  // Walking with W A S D. x, y: the direction. fire: 1 while the mouse button is down. px, py: the pointer.
+  steer(h, x, y, fire, px, py) {
+    const len = Math.hypot(x, y);
+    h.steer = len > 0.01 ? { x: x / len, y: y / len } : null; h.fire = !!fire; h.pointer = { x: px, y: py };
+    if ((h.steer || h.fire) && h.recall) cancelRecall(h);
+    // standing still: walk to the enemy near the pointer and attack it
+    if (h.fire && !h.steer) { const t = fireTarget(h, 260); if (t) { h.attackTarget = t; h.autoTarget = false; } }
+  },
   aim(h, x, y) { h.pointer = { x, y }; },                                        // for the laser, which follows the pointer
   buy(h, id) {
     if (Object.hasOwn(ITEMS, id) && buyItem(h, id)) forPlayer(h, () => { sfx('buy'); toast(`You bought ${ITEMS[id].name}.`, 'good'); });
@@ -51,7 +63,7 @@ const ORDERS = {
     if (h.items[slot] === id && sellItem(h, slot)) forPlayer(h, () => { sfx('coin'); toast(`You sold ${ITEMS[id].name} for ${sellPrice(id)} credits.`); });
   },
 };
-const WHEN_DEAD = ['buy', 'sell'];
+const WHEN_DEAD = ['buy', 'sell', 'mod'];
 
 function runOrder(h, kind, args) {
   if (!h || state.over || !Object.hasOwn(ORDERS, kind) || (!h.alive && !WHEN_DEAD.includes(kind))) return;

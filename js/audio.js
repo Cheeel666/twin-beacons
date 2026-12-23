@@ -2,12 +2,13 @@
 /* =====================================================================
    Sound and music. Everything is made by a small synth in the browser, there are no sound files.
    ===================================================================== */
-const settings = Object.assign({ quality: 'auto', music: 0.5, sfx: 0.8, shake: true, flashes: true, instant: false }, store.get('settings', {}));
-const audio = { ctx: null, last: {}, muted: store.get('muted', false) === true };
+const settings = Object.assign({ quality: 'auto', music: 0.5, sfx: 0.8, shake: true, flashes: true, instant: false, voice: true, control: 'mouse' }, store.get('settings', {}));
+const audio = { ctx: null, last: {}, kicks: [], muted: store.get('muted', false) === true };
 
 function initAudio() {
   if (audio.ctx) { if (audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {}); return; }
   try {
+    if (window.speechSynthesis) window.speechSynthesis.getVoices();       // the browser loads the list of voices after the first question
     const c = audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.connect(c.destination);
     audio.master = c.createGain(); audio.master.connect(comp);
@@ -57,6 +58,8 @@ function hiss(dur, vol, freq, to, delay, o = {}) {
   s.connect(f); f.connect(g); env(g, t, vol, o.attack || 0.003, dur); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
 }
 const boomSound = k => { tone(120, 0.5 * k, 'sine', 0.75, 30, 0, { wet: 0.4 }); tone(70, 0.4 * k, 'square', 0.2, 28, 0, { lp: 400 }); hiss(0.5 * k, 0.5, 1800, 120, 0, { type: 'lowpass', wet: 0.6 }); };
+const NOTES = [62, 65, 67, 69, 72, 74, 77, 79, 81, 84, 86, 89, 91];      // D minor, the same key as the music
+const rankSound = n => [0, 3, 7, 12].slice(0, n + 1).forEach((q, i) => tone(hz(62 + n * 2 + q), 0.34, 'sawtooth', 0.13, null, i * 0.045, { lp: 3600, lpTo: 1200, wet: 0.6 }));
 const SFX = {
   shoot: () => { tone(880, 0.09, 'square', 0.12, 220, 0, { lp: 3000 }); hiss(0.05, 0.1, 4000); },
   bow: () => { tone(1300, 0.1, 'sawtooth', 0.1, 260, 0, { lp: 3800 }); hiss(0.07, 0.14, 5200, 1800); },
@@ -93,15 +96,30 @@ const SFX = {
   alarm: () => { for (let i = 0; i < 3; i++) { tone(587, 0.2, 'square', 0.12, null, i * 0.42, { lp: 1900, wet: 0.5 }); tone(440, 0.2, 'square', 0.12, null, i * 0.42 + 0.21, { lp: 1900, wet: 0.5 }); } },
   powerdown: () => { tone(420, 1.6, 'sawtooth', 0.26, 28, 0, { lp: 2600, lpTo: 90, wet: 0.6 }); hiss(0.4, 0.3, 3000, 200); }, powerup: () => tone(50, 0.9, 'sawtooth', 0.2, 440, 0, { lp: 200, lpTo: 3200, attack: 0.2, wet: 0.5 }),
   announce: () => { tone(98, 0.7, 'sawtooth', 0.26, 96, 0, { lp: 1800, lpTo: 200, wet: 0.7 }); tone(147, 0.7, 'sawtooth', 0.18, 146, 0, { lp: 1800, lpTo: 200, wet: 0.7 }); hiss(0.3, 0.2, 7000, 900); },
+  // the Twin: a tape that runs backward, then a snap
+  twin: () => { tone(110, 0.42, 'sawtooth', 0.2, 1400, 0, { lp: 700, lpTo: 6000, attack: 0.3, wet: 0.5 }); hiss(0.4, 0.24, 500, 7000, 0, { attack: 0.34, q: 2 }); tone(1760, 0.3, 'triangle', 0.14, 880, 0.4, { wet: 0.8 }); tone(2637, 0.3, 'triangle', 0.1, 1318, 0.44, { wet: 0.8 }); },
+  swap: () => { tone(1900, 0.16, 'sawtooth', 0.16, 190, 0, { lp: 5000, wet: 0.5 }); tone(190, 0.2, 'square', 0.16, 1500, 0.05, { lp: 3000, wet: 0.5 }); hiss(0.18, 0.3, 7000, 900, 0, { q: 2 }); },
+  close: () => { hiss(0.5, 0.36, 9000, 300, 0, { q: 1.5, wet: 0.8 }); tone(70, 0.6, 'sine', 0.6, 36); tone(1175, 0.5, 'triangle', 0.14, 1180, 0.06, { wet: 0.9 }); },
+  // last hits play a melody that goes up while the chain goes on
+  note: n => { const f = hz(NOTES[Math.min(NOTES.length - 1, (n || 1) - 1)]); tone(f, 0.22, 'square', 0.075, null, 0, { lp: 4800, wet: 0.35 }); tone(f * 2, 0.16, 'triangle', 0.08, null, 0.02, { wet: 0.4 }); if (n > 4) tone(f * 1.5, 0.2, 'triangle', 0.05, null, 0.05, { wet: 0.5 }); },
+  rank1: () => rankSound(1), rank2: () => rankSound(2), rank3: () => rankSound(3), rank4: () => { rankSound(4); hiss(1, 0.24, 9000, 2000, 0, { wet: 0.9 }); },
+  mod: () => [294, 440, 587, 880, 1175].forEach((f, i) => tone(f, 0.32, 'sawtooth', 0.11, null, i * 0.05, { lp: 3800, wet: 0.7 })),
+  offer: () => { tone(220, 0.7, 'sawtooth', 0.16, 440, 0, { lp: 500, lpTo: 3000, attack: 0.2, wet: 0.7 }); tone(880, 0.5, 'triangle', 0.1, 1760, 0.1, { wet: 0.8 }); },
+  myKill: () => { boomSound(1.1); if (audio.duck) { const t = audio.ctx.currentTime; audio.duck.gain.cancelScheduledValues(t); audio.duck.gain.setValueAtTime(0.08, t); audio.duck.gain.linearRampToValueAtTime(1, t + 1.1); } [294, 440, 587, 880].forEach((f, i) => tone(f, 0.55, 'sawtooth', 0.15, null, 0.05 + i * 0.05, { lp: 4200, lpTo: 900, wet: 0.8 })); },
+  tick: () => tone(1320, 0.05, 'square', 0.09, null, 0, { lp: 4000 }),
+  bell: () => { for (let i = 0; i < 9; i++) tone(i % 2 ? 1108 : 1396, 0.2, 'triangle', 0.17, null, i * 0.36, { wet: 0.5 }); },
+  train: () => { hiss(1.5, 0.75, 260, 1500, 0, { type: 'lowpass', attack: 0.35, wet: 0.5 }); tone(52, 1.5, 'sawtooth', 0.42, 40, 0, { lp: 420, attack: 0.3 }); for (let i = 0; i < 7; i++) hiss(0.07, 0.35, 700, 200, 0.3 + i * 0.13, { type: 'lowpass' }); tone(466, 0.9, 'sawtooth', 0.12, 370, 0, { lp: 1600, attack: 0.05, wet: 0.7 }); tone(587, 0.9, 'sawtooth', 0.1, 466, 0, { lp: 1600, attack: 0.05, wet: 0.7 }); },
+  trainHit: () => { boomSound(0.9); hiss(0.2, 0.5, 4000, 500); },
+  thunder: () => { hiss(2.6, 0.34, 340, 50, 0, { type: 'lowpass', attack: 0.06, wet: 1 }); tone(46, 1.6, 'sine', 0.3, 28, 0.05, { wet: 0.6 }); },
   win: () => [[392, 0], [494, 0.14], [587, 0.28], [784, 0.42], [988, 0.62]].forEach(([f, d]) => { tone(f, 0.9, 'sawtooth', 0.14, null, d, { lp: 3600, wet: 0.8 }); tone(f / 2, 0.9, 'triangle', 0.14, null, d); }),
 };
 const QUIET = { hit: 90, shoot: 60, bow: 60, pew: 80, tower: 90, pop: 60, slice: 70, hurt: 140, stomp: 200, boom: 80 };
-function sfx(name) {
+function sfx(name, arg) {
   if (!audio.ctx || audio.muted || settings.sfx <= 0 || (state.mode !== 'play' && !['click', 'hoverTick', 'win', 'lose'].includes(name))) return;
   const now = performance.now();
   if (now - (audio.last[name] || 0) < (QUIET[name] || 45)) return;
   audio.last[name] = now;
-  try { SFX[name](); } catch (e) { /* sound is optional */ }
+  try { SFX[name](arg); } catch (e) { /* sound is optional */ }
 }
 // Sound from a place in the city: quieter when it is far, and from the left or the right.
 function sfxAt(name, pos) {
@@ -110,6 +128,30 @@ function sfxAt(name, pos) {
   sfxPan = clamp((pos.x - cam.x) / (view.w / 2), -1, 1) * 0.7; sfxGain = clamp(1.15 - d * 0.75, 0.15, 1);
   sfx(name);
   sfxPan = 0; sfxGain = 1;
+}
+
+/* ---------- the announcer: the voice of your computer, if it has one ---------- */
+const voicePick = { v: null, at: 0 };
+function say(text) {
+  if (!settings.voice || audio.muted || settings.sfx <= 0 || state.mode !== 'play' || !window.speechSynthesis) return;
+  const s = window.speechSynthesis;
+  if (!voicePick.v) {        // only voices that live on this computer, so no text goes to the internet
+    const all = s.getVoices().filter(v => v.localService && /^en/i.test(v.lang));
+    voicePick.v = ['Samantha', 'Ava', 'Allison', 'Zira', 'Karen', 'Moira', 'Daniel'].map(n => all.find(v => v.name.includes(n))).find(Boolean) || all[0];
+    if (!voicePick.v) return;
+  }
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = voicePick.v; u.lang = voicePick.v.lang; u.pitch = 0.6; u.rate = 1.08; u.volume = clamp(settings.sfx * 0.85, 0, 1);
+  s.cancel(); s.speak(u);
+}
+
+// How strong the beat of the music is right now: 1 on the beat, then it goes down to 0. The city lights follow it.
+function beat() {
+  const c = audio.ctx, len = 60 / BPM;
+  if (!c || c.state !== 'running' || audio.muted || settings.music <= 0) return Math.exp(-((clock() / len) % 1) * 3.4) * 0.6;
+  const now = c.currentTime, k = audio.kicks;
+  while (k.length > 1 && k[1] <= now) k.shift();
+  return k.length && k[0] <= now ? Math.exp(-(now - k[0]) / len * 3.4) : 0;
 }
 
 /* =====================================================================
@@ -148,7 +190,7 @@ function musicTick() {
     if (s % 8 === 0) voice('bass', hz(root - 12 + (root < 34 ? 12 : 0)), t, beat * 1.8, 'triangle', 0.36, 400, 200);
     const a = [0, 2, 3, 4, 2, 3, 1, 2, 4, 3, 2, 1, 3, 2, 4, 3][s]; if (s % 2 === 0 || music.mood >= 2) voice('arp', hz(chord[a] + 24), t, s16 * 1.4, 'square', 0.075, 2600 + 1500 * Math.sin(i * 0.03), 500);
     const n = LEAD[i % 64 < 32 ? i % 32 : 1]; if (n) voice('lead', hz(n), t, beat * 1.1, 'sawtooth', 0.12, 3200, 700, 5);
-    if (s % 4 === 0) { drum('kick', t, 0.9); if (music.mood >= 1) { audio.duck.gain.cancelScheduledValues(t); audio.duck.gain.setValueAtTime(0.5, t); audio.duck.gain.linearRampToValueAtTime(1, t + beat * 0.7); } }
+    if (s % 4 === 0) { audio.kicks.push(t); if (audio.kicks.length > 8) audio.kicks.shift(); drum('kick', t, 0.9); if (music.mood >= 1) { audio.duck.gain.cancelScheduledValues(t); audio.duck.gain.setValueAtTime(0.5, t); audio.duck.gain.linearRampToValueAtTime(1, t + beat * 0.7); } }
     if (s === 4 || s === 12) drum('snare', t, 0.5); if (s % 2 === 0) drum('hat', t, s % 4 === 2 ? 0.22 : 0.1); if (s === 10 && i % 32 > 16) drum('open', t, 0.16); if (music.mood >= 2 && s % 2) drum('hat', t, 0.06);
     audio.step++; audio.next += s16;
   }

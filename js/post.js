@@ -23,7 +23,7 @@ const FRAG = {
       gl_FragColor = vec4(c, 1.0);
     }`,
   final: `precision highp float; varying vec2 uv; uniform sampler2D t, b1, b2;
-    uniform vec2 res; uniform float time, hurt, low, gray, glitch, split, glow; uniform vec4 shock[4];
+    uniform vec2 res; uniform float time, hurt, low, gray, glitch, split, glow, rush, heat; uniform vec4 shock[4];
     float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec2 q = uv, asp = vec2(res.x / res.y, 1.0);
@@ -44,7 +44,17 @@ const FRAG = {
       vec2 c = q - 0.5;
       float a = split * (0.0004 + 0.0014 * dot(c, c)) + hurt * 0.006 + extra * 0.004 + glitch * 0.006;
       vec3 col = vec3(texture2D(t, q + c * a * 2.0).r, texture2D(t, q).g, texture2D(t, q - c * a * 2.0).b);
+      if (rush > 0.01) {              // speed lines from the middle in slow moments
+        vec3 sum = col;
+        for (int i = 1; i < 6; i++) sum += texture2D(t, q - c * rush * 0.022 * float(i)).rgb;
+        col = mix(col, sum / 6.0, smoothstep(0.02, 0.22, dot(c, c)) * min(1.0, rush * 1.4));
+      }
       col += (texture2D(b1, q).rgb * 0.62 + texture2D(b2, q).rgb * 0.85) * glow;
+      // long blue flares left and right of strong lights, like in a film camera
+      col += (texture2D(b2, q + vec2(0.07, 0.0)).rgb + texture2D(b2, q - vec2(0.07, 0.0)).rgb + texture2D(b2, q + vec2(0.14, 0.0)).rgb * 0.6 + texture2D(b2, q - vec2(0.14, 0.0)).rgb * 0.6) * vec3(0.05, 0.10, 0.20) * glow;
+      col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 1.0 + heat * 0.22);
+      float top = max(col.r, max(col.g, col.b));      // too bright: keep the color, do not turn white at once
+      if (top > 1.0) col = mix(col / top, vec3(1.0), clamp((top - 1.0) * 0.22, 0.0, 0.5));
       float v = dot(c, c);
       col *= 1.0 - v * 0.75;
       col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(0.78, 0.82, 1.0), gray);
@@ -135,7 +145,7 @@ function renderPost(source, o) {
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, a1.tex); gl.uniform1i(u.b1, 1);
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, b2.tex); gl.uniform1i(u.b2, 2);
   gl.uniform2f(u.res, post.w, post.h);
-  for (const k of ['time', 'hurt', 'low', 'gray', 'glitch', 'split', 'glow']) gl.uniform1f(u[k], o[k]);
+  for (const k of ['time', 'hurt', 'low', 'gray', 'glitch', 'split', 'glow', 'rush', 'heat']) gl.uniform1f(u[k], o[k] || 0);
   const s = new Float32Array(16);
   o.shocks.slice(-4).forEach((v, i) => s.set(v, i * 4));
   gl.uniform4fv(u.shock, s);

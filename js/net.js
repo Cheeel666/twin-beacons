@@ -9,7 +9,7 @@
    host to guest:  room, start, snap, stop, old, full, beat, bye
    guest to host:  hello, pick, order, beat, bye
    ===================================================================== */
-const NET_VERSION = 1;                // change it when the messages change, so different versions do not play together
+const NET_VERSION = 2;                // change it when the messages change, so different versions do not play together
 const MAX_GUESTS = 2;
 const SNAP_EVERY = 1 / 30;            // seconds between two pictures of the match
 const LOST_AFTER = 12000;             // ms without any message: the other side is gone
@@ -19,12 +19,13 @@ const CONNECT_TIME = 32000, TRY_AGAIN = 2000, MAX_TRIES = 10, MEET_AGAIN = 5000;
 const PEER_OPTIONS = { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
 Object.assign(net, {
   peer: null, conn: null, room: '', link: '', seats: [], me: 0, sent: '', picks: 0,
-  nick: '', note: '', problem: '', myDiff: null, session: 0, worker: null, beatAt: 0, triedAt: 0, lastAt: 0, startedAt: 0, snapT: 0, sumT: 0, shotId: 0,
+  nick: '', note: '', problem: '', myDiff: null, myType: null, session: 0, worker: null, beatAt: 0, triedAt: 0, lastAt: 0, startedAt: 0, snapT: 0, sumT: 0, shotId: 0,
 });
 const cleanNick = v => String(v || '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 12);
 net.nick = cleanNick(store.get('nick', ''));
 const known = (table, id, other) => (typeof id === 'string' && Object.hasOwn(table, id) ? id : other);
 const round = (v, k = 10) => Math.round(v * k) / k;
+const forFriends = id => MODES[id].size === 3;              // only team matches have places for friends
 
 /* =====================================================================
    Connection
@@ -72,6 +73,7 @@ const meeting = () => !!net.peer && (net.role === 'host' ? !net.link : !net.conn
 const newId = () => 'twin-' + [...crypto.getRandomValues(new Uint8Array(12))].map(n => 'abcdefghijkmnpqrstuvwxyz23456789'[n % 32]).join('');
 
 function openRoom() {
+  if (!forFriends(sel.type)) { net.myType = sel.type; sel.type = 'team'; }
   net.note = 'Making a room…';
   connect('host', newId(), peer => {
     if (net.link) return;             // connected to the server again
@@ -121,8 +123,9 @@ function closeRoom(problem) {
   tries.clear();
   if (net.worker) net.worker.stop();
   if (net.myDiff) sel.diff = net.myDiff;
+  if (net.myType) sel.type = net.myType;
   net.session++;
-  Object.assign(net, { role: null, on: false, peer: null, conn: null, guests: [], seats: [], link: '', worker: null, myDiff: null, problem: problem || '' });
+  Object.assign(net, { role: null, on: false, peer: null, conn: null, guests: [], seats: [], link: '', worker: null, myDiff: null, myType: null, problem: problem || '' });
   if (!problem) { net.room = ''; if (location.hash) history.replaceState(null, '', location.href.split('#')[0]); }
   if (wasOn && !state.over) toMenu(); else refreshMenu();      // after the match, stay on the result screen
 }
@@ -165,7 +168,7 @@ function takePick(g, m) {
   g.gadget = known(GADGETS, m.gadget, HEROES[g.hero].gadget); g.paint = known(PAINTS, m.paint, 'factory'); g.nick = cleanNick(m.nick); g.n = m.n;
 }
 // An order from the network must have the right number of values, and the right kind of values.
-const TEXT_AT = { buy: 0, sell: 1 };
+const TEXT_AT = { buy: 0, sell: 1, mod: 0 };
 function goodOrder(o) {
   if (!Array.isArray(o) || !Object.hasOwn(ORDERS, o[0]) || o.length !== ORDERS[o[0]].length) return false;
   return o.slice(1).every((v, i) => (i === TEXT_AT[o[0]] ? typeof v === 'string' : Number.isFinite(v)));
@@ -192,7 +195,8 @@ function dropGuest(conn) {
   conn.close();
   if (net.on && !state.over && h) {   // a bot plays this hero now
     const name = g.nick || 'Your friend';
-    h.guest = null; h.left = true; h.ai = makeAi(state.mateCfg, h.slot);
+    h.guest = null; h.left = true; h.ai = makeAi(state.mateCfg, h.slot); h.flow = newFlow(); h.steer = null; h.fire = false; h.offer = null;
+    while (h.modPicks > 0) { h.modPicks--; addMod(h, rollMods(h, 1)[0]); }
     tellAll(() => { setNick(h.slot, ''); toast(`${name} left. A bot plays ${h.def.name} now.`); });
   }
   net.sent = ''; refreshLobby();
@@ -216,7 +220,7 @@ function startOnline() {
   const crew = [myPick(), ...net.guests.map(g => ({ hero: g.hero, gadget: g.gadget, paint: g.paint, nick: g.nick, guest: g }))];
   net.on = true; net.snapT = 0; net.sumT = 0;
   el.pauseNote.textContent = 'The match goes on while this menu is open. If you leave, it ends for everybody.';
-  startPlay({ size: 3, diff: sel.diff, crew });
+  startPlay({ type: forFriends(sel.type) ? sel.type : 'team', diff: sel.diff, crew });
   crew.forEach((q, i) => { state.heroes[i].paint = q.paint; if (q.guest) sendStart(q.guest, state.heroes[i]); });
   // Most effects are added to this list directly, so the list itself tells the friends about them.
   const list = state.fx;
@@ -225,7 +229,7 @@ function startOnline() {
 function sendStart(g, h) {
   Object.assign(g, { h, events: [], units: new Map(), shots: new Set(), aoes: new Set(), rows: {} });
   send(g.conn, {
-    k: 'start', diff: state.diff, me: h.slot, t: round(state.time, 1000), teams: [0, 1].map(t => state.heroes.filter(o => o.team === t).map(o => o.def.id)),
+    k: 'start', type: state.type, diff: state.diff, me: h.slot, t: round(state.time, 1000), teams: [0, 1].map(t => state.heroes.filter(o => o.team === t).map(o => o.def.id)),
     crew: state.heroes.filter(o => o.team === DAWN).map(o => ({ gadget: o.gadget, paint: o.paint || 'factory', nick: o.nick })),
     ids: [...state.heroes, ...structuresOf(DAWN), ...structuresOf(DUSK)].map(u => u.id),
   });
@@ -271,6 +275,8 @@ toast = shared('toast', toast); announce = shared('announce', announce); addFeed
 sfx = shared('sfx', sfx); sfxAt = shared('sfxAt', sfxAt); addText = shared('addText', addText);
 fxSparks = shared('fxSparks', fxSparks); fxDebris = shared('fxDebris', fxDebris); fxSmoke = shared('fxSmoke', fxSmoke); fxExplode = shared('fxExplode', fxExplode);
 fxCoins = shared('fxCoins', fxCoins); shockwave = shared('shockwave', shockwave); bigMoment = shared('bigMoment', bigMoment); hurtFlash = shared('hurtFlash', hurtFlash);
+fxVoxels = shared('fxVoxels', fxVoxels); scorch = shared('scorch', scorch); damageText = shared('damageText', damageText); jolt = shared('jolt', jolt); kick = shared('kick', kick); recoil = shared('recoil', recoil);
+levelNews = shared('levelNews', levelNews); rankUp = shared('rankUp', rankUp); tapeMark = shared('tapeMark', tapeMark);
 setFlag = shared('setFlag', setFlag); setNick = shared('setNick', setNick);
 
 /* =====================================================================
@@ -278,7 +284,7 @@ setFlag = shared('setFlag', setFlag); setNick = shared('setNick', setNick);
    ===================================================================== */
 const at = (t, k = 20) => Math.round((state.time + t) * k);                // "ready in 3 seconds" becomes a moment, so it does not change all the time
 function unitRow(u) {
-  const flags = (u.alive ? 1 : 0) | (u.hidden ? 2 : 0) | (u.moving ? 4 : 0) | (u.angry ? 8 : 0) | (u.flash > 0 ? 16 : 0) | (u.dash ? 32 : 0);
+  const flags = (u.alive ? 1 : 0) | (u.hidden ? 2 : 0) | (u.moving ? 4 : 0) | (u.angry ? 8 : 0) | (u.flash > 0 ? 16 : 0) | (u.dash ? 32 : 0) | (u.kind === 'twin' && state.time - (u.castAt || -9) < 0.25 ? 64 : 0);
   const row = [u.id, round(u.x), round(u.y), round(isSoft(u) ? u.facing : u.aim || 0, 50), Math.ceil(u.hp), flags, u.swing > 0 ? round(u.swing, 100) : 0];
   const buffs = u.buffs.filter(b => b.t > 0).map(b => [b.id, at(b.t), b.dur, (b.stealth ? 1 : 0) | (b.slow ? 2 : 0) | (b.atkSpeed ? 4 : 0) | (b.hot ? 8 : 0) | (b.haste ? 16 : 0) | (b.dot ? 32 : 0) | (b.immune ? 64 : 0) | (b.stun ? 128 : 0), Math.round(b.shield || 0)]);
   const target = u.kind === 'tower' && u.target ? u.target.id : 0;
@@ -286,10 +292,12 @@ function unitRow(u) {
   return row;
 }
 const heroRow = h => [h.level, Math.round(h.mana), Math.round(h.maxHp), Math.round(h.maxMana), h.alive ? 0 : at(h.respawn, 10), h.recall ? at(-h.recall.t) : 0, round(h.castAt || -9, 100),
-  h.items.join(), h.kills, h.deaths, h.assists, h.lastHits, h.zone ? STEAM.indexOf(h.zone) + 1 : 0, round(h.lastHeroDamageAt, 1)];
+  h.items.join(), h.kills, h.deaths, h.assists, h.lastHits, h.zone ? STEAM.indexOf(h.zone) + 1 : 0, round(h.lastHeroDamageAt, 1), h.mods.join()];
 const ready = t => (t > 0 ? at(t) : 0);
-const ownRow = h => [Math.floor(h.gold), Math.round(h.xp), h.cds.map(ready), ready(h.gadgetCd), h.stims, ready(h.stimCd), h.attackTarget ? h.attackTarget.id : 0, h.autoTarget ? 1 : 0];
-const worldRow = () => [round(state.bossAt), round(state.blackout.at), round(state.blackout.until), state.powers.map(s => s.type || 0), state.camps.map(c => (c.units.some(u => u.alive) ? 1 : 0))];
+const ownRow = h => [Math.floor(h.gold), Math.round(h.xp), h.cds.map(ready), ready(h.gadgetCd), h.stims, ready(h.stimCd), h.attackTarget ? h.attackTarget.id : 0, h.autoTarget ? 1 : 0,
+  h.twinCd > 0 ? Math.ceil((state.time + h.twinCd) * 4) * 5 : 0, Math.round(h.flow.v), h.flow.rank, h.flow.chain, at(h.flow.chainAt - state.time), h.modPicks, h.offer ? h.offer.join() : ''];
+const worldRow = () => [round(state.bossAt), round(state.blackout.at), round(state.blackout.until), state.powers.map(s => (s.once ? [s.type || 0, Math.round(s.x), Math.round(s.y)] : s.type || 0)), state.camps.map(c => (c.units.some(u => u.alive) ? 1 : 0)),
+  [round(state.train.at, 100), state.train.dir, state.train.on ? 1 : 0, state.train.warned ? 1 : 0]];
 
 function sendSnaps(last) {
   const units = state.units.map(u => ({ u, id: u.id, row: JSON.stringify(unitRow(u)) })), ids = new Set(units.map(o => o.id));
@@ -305,7 +313,7 @@ function sendSnaps(last) {
     for (const { u, id, row } of units) {
       const was = g.units.get(id);
       if (was === row) continue;
-      if (was === undefined && isSoft(u) && u.kind !== 'hero') fresh.push(JSON.stringify([id, u.kind, u.type || '', u.team, u.r, u.maxHp, round(u.born, 100), u.owner ? u.owner.id : 0]));
+      if (was === undefined && isSoft(u) && u.kind !== 'hero') fresh.push(JSON.stringify([id, u.kind, u.type || '', u.team, u.r, u.maxHp, round(u.born, 100), u.owner ? u.owner.id : 0, ...(u.kind === 'twin' ? [round(u.clock, 100), round(u.len, 100)] : [])]));
       g.units.set(id, row); rows.push(row);
     }
     for (const id of g.units.keys()) if (!ids.has(id)) { gone.push(id); g.units.delete(id); }
@@ -331,7 +339,7 @@ function sendSnaps(last) {
     add('h', changed);
     const own = JSON.stringify(ownRow(g.h)); if (g.rows.own !== own) { g.rows.own = own; parts.push(`"me":${own}`); }
     if (g.rows.world !== world) { g.rows.world = world; parts.push(`"w":${world}`); }
-    if (sums) parts.push(`"sum":${JSON.stringify(state.heroes.map(h => [h.sum.hero, h.sum.build, h.sum.heal, h.sum.taken, h.sum.earned].map(Math.round)))}`);
+    if (sums) parts.push(`"sum":${JSON.stringify(state.heroes.map(h => [h.sum.hero, h.sum.build, h.sum.heal, h.sum.taken, h.sum.earned, h.sum.twin].map(Math.round)))}`);
     if (g.events.length) { parts.push(`"e":${JSON.stringify(g.events)}`); g.events = []; }
     send(g.conn, `{${parts.join()}}`);
   }
@@ -356,12 +364,12 @@ function fromHost(m) {
   else if (m.k === 'room') {
     net.seats = (Array.isArray(m.seats) ? m.seats : []).slice(0, 3).map(s => ({ nick: cleanNick(s.nick), hero: known(HEROES, s.hero, 'archer'), paint: known(PAINTS, s.paint, 'factory') }));
     net.me = m.me === 2 ? 2 : 1;
-    if (!net.myDiff) net.myDiff = sel.diff;
-    sel.diff = known(DIFFS, m.diff, 'normal');
+    if (!net.myDiff) { net.myDiff = sel.diff; net.myType = sel.type; }
+    sel.diff = known(DIFFS, m.diff, 'normal'); sel.type = known(MODES, m.type, 'team');
     // The host has the last word about heroes, but do not undo a choice that is still on its way.
     const mine = net.seats[net.me];
     if (mine && m.n === net.picks && mine.hero !== sel.hero) { sel.hero = mine.hero; net.sent = JSON.stringify(myPick()); }
-    net.note = m.playing ? 'The match is running. You will join it now.' : 'Choose your hero. The host starts the match.';
+    net.note = m.playing ? 'The match is running. You will join it now.' : `The match: ${MODES[sel.type].label}. Choose your hero. The host starts it.`;
     refreshMenu();
   } else if (m.k === 'start') {
     try { startAsGuest(m); } catch (e) { console.error(e); closeRoom('The match could not start. Refresh the page and join again.'); }
@@ -377,7 +385,8 @@ function startAsGuest(m) {
   const crew = m.crew.map((q, i) => ({ hero: teams[0][i], gadget: known(GADGETS, q.gadget, 'blink'), paint: known(PAINTS, q.paint, 'factory'), nick: cleanNick(q.nick) }));
   net.on = true;
   el.pauseNote.textContent = 'The match goes on while this menu is open. If you leave, a bot plays your hero.';
-  startPlay({ size: 3, diff: known(DIFFS, m.diff, 'normal'), teams, crew, me: m.me });
+  startPlay({ type: known(MODES, m.type, 'team'), diff: known(DIFFS, m.diff, 'normal'), teams, crew, me: m.me });
+  for (const h of state.heroes) { h.mods = []; h.modPicks = 0; h.offer = null; recomputeStats(h); }          // the host knows the real ones
   Object.assign(sight, { units: new Map(), shots: new Map(), queue: [], t: m.t, snap: null, lastT: m.t, base: null, late: 0.03, ways: [] });
   state.time = m.t;
   [...state.heroes, ...structuresOf(DAWN), ...structuresOf(DUSK)].forEach((u, i) => { u.id = m.ids[i]; u.sx = u.x; u.sy = u.y; u.sf = u.facing; sight.units.set(u.id, u); });
@@ -403,16 +412,22 @@ function runEvent([name, ...args], quiet) {
 function takeSnap(s, quiet) {
   const T = s.t, left = v => (v ? Math.max(0, v / 20 - T) : 0);
   state.time = T; sight.snap = s;
-  for (const [id, kind, type, team, r, maxHp, born, owner] of s.new || []) {
+  for (const [id, kind, type, team, r, maxHp, born, owner, clock, len] of s.new || []) {
     const u = baseUnit(kind, team, 0, 0, r);
     Object.assign(u, { id, type, maxHp, born, isNew: true });
     if (owner) u.owner = sight.units.get(owner);
     if (kind === 'boss') state.boss = u;
+    if (kind === 'twin') {
+      const o = u.owner, start = born - len;
+      if (!o) continue;
+      Object.assign(u, { def: o.def, look: o.look, level: o.level, scale: o.scale, clock, len, start, frames: o.tape.f.slice(), events: o.tape.e.filter(e => e.t >= start) });
+      o.twins = o.twins.filter(t => t.alive); o.twins.push(u); o.twinUsed++;
+    }
     state.units.push(u); sight.units.set(id, u);
   }
   for (const [i, h] of s.h || []) {
-    const o = state.heroes[i], hp = o.hp, items = h[7] ? h[7].split(',').filter(id => Object.hasOwn(ITEMS, id)) : [];
-    if (o.level !== h[0] || o.items.join() !== items.join()) { o.level = h[0]; o.items = items; recomputeStats(o); o.hp = hp; }
+    const o = state.heroes[i], hp = o.hp, items = h[7] ? h[7].split(',').filter(id => Object.hasOwn(ITEMS, id)) : [], mods = h[14] ? h[14].split(',').filter(id => Object.hasOwn(MODS, id)) : [];
+    if (o.level !== h[0] || o.items.join() !== items.join() || o.mods.join() !== mods.join()) { o.level = h[0]; o.items = items; o.mods = mods; recomputeStats(o); o.hp = hp; }
     Object.assign(o, { mana: h[1], maxHp: h[2], maxMana: h[3], respawnAt: h[4] / 10, recall: h[5] ? { t: T - h[5] / 20, dur: 4 } : null, castAt: h[6], kills: h[8], deaths: h[9], assists: h[10], lastHits: h[11], zone: STEAM[h[12] - 1] || null, lastHeroDamageAt: h[13] });
   }
   for (const [id, x, y, facing, hp, flags, swing, buffs, target] of s.u || []) {
@@ -424,6 +439,7 @@ function takeSnap(s, quiet) {
     u.isNew = false; u.hp = hp;
     u.alive = !!(flags & 1); u.hidden = !!(flags & 2); u.moving = !!(flags & 4); u.angry = !!(flags & 8); u.dash = !!(flags & 32);
     if (flags & 16) u.flash = 0.08;
+    if (flags & 64) u.castAt = T;
     u.swing = swing;
     u.buffs = (buffs || []).map(([bid, end, dur, f, shield]) => ({ id: bid, end: end / 20, t: end / 20 - T, dur, stealth: f & 1, slow: f & 2, atkSpeed: f & 4, hot: f & 8, haste: f & 16, dot: f & 32, immune: f & 64, stun: f & 128, shield }));
     u.target = target ? sight.units.get(target) : null;
@@ -443,15 +459,18 @@ function takeSnap(s, quiet) {
   if (s.ag) state.aoes = state.aoes.filter(a => !s.ag.includes(a.id));
   if (s.l) state.lasers = s.l[0] ? s.l.map(([x, y, r, t, team, src]) => ({ x, y, r, t, team, src })) : [];
   if (s.me) {
-    const p = state.player, [gold, xp, cds, gadget, stims, stim, target, auto] = s.me;
-    Object.assign(p, { gold, xp, cds: cds.map(left), gadgetCd: left(gadget), stims, stimCd: left(stim), attackTarget: sight.units.get(target) || null, autoTarget: !!auto });
+    const p = state.player, [gold, xp, cds, gadget, stims, stim, target, auto, twin, flow, rank, chain, chainAt, picks, offer] = s.me;
+    Object.assign(p, { gold, xp, cds: cds.map(left), gadgetCd: left(gadget), stims, stimCd: left(stim), attackTarget: sight.units.get(target) || null, autoTarget: !!auto, twinCd: left(twin), modPicks: picks, offer: offer ? offer.split(',').filter(id => Object.hasOwn(MODS, id)) : null });
+    Object.assign(p.flow, { v: flow, rank: known(FLOW, String(rank), 0) * 1, chain, chainAt: chainAt / 20 });
   }
   if (s.w) {
     [state.bossAt, state.blackout.at, state.blackout.until] = s.w;
-    s.w[3].forEach((type, i) => { state.powers[i].type = known(POWERS, type, null); });
+    state.powers = state.powers.filter(q => !q.once);
+    s.w[3].forEach((v, i) => { if (Array.isArray(v)) state.powers.push({ type: known(POWERS, v[0], null), x: v[1], y: v[2], once: true }); else state.powers[i].type = known(POWERS, v, null); });      // a list: a power-up that somebody dropped
     s.w[4].forEach((on, i) => { state.camps[i].units = on ? [{ alive: true }] : []; });
+    const [trainAt, dir, on, warned] = s.w[5]; Object.assign(state.train, { at: trainAt, dir, on: !!on, warned: !!warned });
   }
-  if (s.sum) s.sum.forEach(([hero, build, healed, taken, earned], i) => { state.heroes[i].sum = { hero, build, heal: healed, taken, earned }; });
+  if (s.sum) s.sum.forEach(([hero, build, healed, taken, earned, twin], i) => { state.heroes[i].sum = { hero, build, heal: healed, taken, earned, twin }; });
   refreshInvulnerable();
   for (const e of s.e || []) runEvent(e, quiet);
 }
@@ -480,6 +499,8 @@ function guestStep(dt) {
     if (u.flash > 0) u.flash = Math.max(0, u.flash - dt);
     if (u.swing > 0) u.swing = Math.max(0, u.swing - dt);
     if (u.kind === 'turret') u.life = 18 - (T - u.born);
+    if (u.kind === 'twin' && !stunned(u)) u.clock += dt;
+    settleJolt(u, dt);
     for (const b of u.buffs) b.t = b.end - T;
     if (u.buffs.length) u.buffs = u.buffs.filter(b => b.t > 0);
   }
@@ -487,6 +508,11 @@ function guestStep(dt) {
   const p = state.player;
   for (let i = 0; i < 4; i++) p.cds[i] = Math.max(0, p.cds[i] - dt);
   p.gadgetCd = Math.max(0, p.gadgetCd - dt); p.stimCd = Math.max(0, p.stimCd - dt);
+  p.twinCd = Math.max(0, p.twinCd - dt * (1 + FLOW_TWIN * p.flow.rank) / (state.rules.cd || 1));
+  if (p.alive) recordTape(p); else p.tape.f.length = p.tape.e.length = 0;          // only for the picture: what the Twin would do
+  const tr = state.train;
+  if (tr.on) tr.y = trainStart(tr) + tr.dir * TRAIN.speed * (T - tr.at);
+  layTrails();
   for (const s of state.projectiles) if (s.type === 'line') { s.x += s.dx * s.speed * dt; s.y += s.dy * s.speed * dt; s.traveled += s.speed * dt; }
   for (const a of state.aoes) { a.t += dt; if (a.src && a.src.alive) { a.x = a.src.x; a.y = a.src.y; } }
   if (state.lasers.some(l => l.src === p.id) && performance.now() - sight.aimAt > 60) { sight.aimAt = performance.now(); const m = mouseWorld(); sendOrder('aim', [m.x, m.y]); }
@@ -506,18 +532,18 @@ function netStep(dt) {
 function refreshLobby() {
   const host = net.role === 'host', guest = net.role === 'guest', pick = myPick();
   if (host) {
-    const now = JSON.stringify([pick, sel.diff, net.guests.length]);
+    const now = JSON.stringify([pick, sel.diff, sel.type, net.guests.length]);
     if (now !== net.sent) {
       net.sent = now;
       net.seats = [pick, ...net.guests].map(q => ({ nick: q.nick, hero: q.hero, paint: q.paint }));
-      net.guests.forEach((g, i) => send(g.conn, { k: 'room', seats: net.seats, me: i + 1, n: g.n || 0, diff: sel.diff, playing: net.on && !state.over }));
+      net.guests.forEach((g, i) => send(g.conn, { k: 'room', seats: net.seats, me: i + 1, n: g.n || 0, diff: sel.diff, type: sel.type, playing: net.on && !state.over }));
     }
   } else if (guest && net.seats.length) {
     const now = JSON.stringify(pick);
     if (now !== net.sent) { net.sent = now; send(net.conn, { k: 'pick', n: ++net.picks, ...pick }); }
     Object.assign(net.seats[net.me] || {}, { nick: pick.nick, hero: pick.hero, paint: pick.paint });
   }
-  el.startScreen.classList.toggle('inRoom', !!net.role); el.matchPick.hidden = !!net.role; el.lobby.hidden = !net.role && !net.problem;
+  el.startScreen.classList.toggle('inRoom', !!net.role); el.matchPick.hidden = guest; el.lobby.hidden = !net.role && !net.problem;
   el.lobbyNote.textContent = net.problem || net.note; el.invite.hidden = !host || !net.link; el.inviteLink.value = net.link;
   el.nickInput.hidden = !net.role; el.leaveRoomBtn.textContent = net.role ? 'Leave room' : 'Close';
   el.friendsBtn.hidden = !!net.role; el.friendsBtn.textContent = net.problem && net.room.startsWith('twin-') && location.hash ? 'Try to join again' : 'Play with friends';
@@ -526,6 +552,8 @@ function refreshLobby() {
   const taken = net.role ? net.seats.filter((s, i) => i !== net.me).map(s => s.hero) : [];
   for (const b of el.heroPick.children) b.disabled = taken.includes(b.dataset.id);
   for (const b of el.diffPick.children) b.disabled = guest;
+  for (const b of el.sizePick.children) { b.disabled = host && !forFriends(b.dataset.id); b.title = b.disabled ? 'You cannot play this one with friends' : ''; }
+  if (host) el.sizeNote.textContent = sel.type === 'team' ? 'You and your friends against three enemy heroes.' : MODES[sel.type].note;
   el.seats.innerHTML = '';
   if (net.seats.length) for (let i = 0; i < 1 + MAX_GUESTS; i++) {
     const s = net.seats[i];

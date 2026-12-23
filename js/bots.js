@@ -217,6 +217,7 @@ function aiUpdate(h, dt) {
   if (h.ai.timer > 0) return;
   h.ai.timer = h.ai.cfg.think * rand(0.8, 1.2);
   aiThink(h);
+  if (h.alive) aiTrainCare(h);
 }
 
 // Walk out of marked areas. Better bots notice more of them.
@@ -267,6 +268,7 @@ function aiThink(h) {
   const atHome = dist(h, home) < FOUNTAIN_R - 60;
   if (atHome) aiShop(h);
   aiSelfCare(h, hpPct);
+  aiTwin(h, foe, dFoe, close);
   if (aiDodge(h)) { if (foeUp) aiCastAtHero(h, foe, dFoe, ai.fighting); return; }
 
   // 1. Go home when hurt (earlier if several enemies are near), or when there is a lot of money to spend.

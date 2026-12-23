@@ -260,8 +260,8 @@ function drawHero(h) {
   }
   shadow(h.x + 5, h.y + 7, r * 0.98, r * 0.86, 0.42);
   const lunge = h.swing > 0 && !h.projSpeed ? Math.sin(h.swing / 0.18 * Math.PI) * 9 : 0;
-  ctx.translate(h.x + Math.cos(h.facing) * lunge, h.y + Math.sin(h.facing) * lunge); ctx.rotate(h.facing); const s = 1.14 * (h.dash ? 1.05 : 1); ctx.scale(s, s);
-  heroFigure(h.def.id, h.look, r, { time, walk: h.walk, moving: h.moving || !!h.dash, swing: h.swing, cast: state.time - (h.castAt || -9) < 0.25, flash: h.flash > 0.04, skin: h.def.skin, flip: h.id % 2 ? 1 : -1 });
+  ctx.translate(h.x + Math.cos(h.facing) * lunge, h.y + Math.sin(h.facing) * lunge); ctx.rotate(h.facing); const s = 1.14 * (h.dash ? 1.05 : 1) * h.scale; ctx.scale(s, s);
+  heroFigure(h.def.id, h.look, h.def.base.r, { time, walk: h.walk, moving: h.moving || !!h.dash, swing: h.swing, cast: state.time - (h.castAt || -9) < 0.25, flash: h.flash > 0.04, skin: h.def.skin, flip: h.id % 2 ? 1 : -1 });
   ctx.restore();
   if (see === 1) {
     glow(h.x + Math.cos(h.facing) * r * 0.45, h.y + Math.sin(h.facing) * r * 0.45, r * 0.75, h.look.visor, 0.3);
@@ -346,7 +346,7 @@ function jag(x, y, x2, y2, seed, amp) {
 }
 function drawFx(under) {
   for (const f of state.fx) {
-    const k = f.t / f.life, ground = f.type === 'crack' || f.type === 'ghost';
+    const k = f.t / f.life, ground = f.type === 'crack' || f.type === 'ghost' || f.type === 'ripple';
     if (ground !== under) continue;
     switch (f.type) {
       case 'crack': {
@@ -362,7 +362,7 @@ function drawFx(under) {
       case 'spark': { ctx.globalAlpha = 1 - k; ctx.globalCompositeOperation = 'lighter'; const v = Math.hypot(f.vx, f.vy) || 1, l = Math.min(26, v * 0.045) + f.size * 0.5; line(f.x - f.vx / v * l, f.y - f.vy / v * l, f.x, f.y, f.color, f.size * 0.75 * (1 - k * 0.5)); break; }
       case 'debris': { ctx.globalAlpha = Math.min(1, (1 - k) * 2); const x = px(f.x, f.z), y = py(f.y, f.z); ctx.save(); ctx.translate(x, y); ctx.rotate(f.rot); ctx.fillStyle = '#2b3357'; ctx.fillRect(-f.size / 2, -f.size / 2, f.size, f.size * 0.7); ctx.fillStyle = f.color; ctx.fillRect(-f.size / 2, -f.size / 2, f.size, 1.8); ctx.restore(); break; }
       case 'smoke': puff(f.x, f.y, f.r * (0.7 + k * 1.2), (1 - k) * 0.42, !f.dark); break;
-      case 'flash': glow(f.x, f.y, f.r * (0.7 + k * 0.5), f.color.startsWith('rgba') ? '#ffffff' : f.color, (1 - k) * 0.9); glow(f.x, f.y, f.r * 0.5, '#ffffff', (1 - k) * (1 - k)); break;
+      case 'flash': glow(f.x, f.y, f.r * (0.7 + k * 0.5), f.color.startsWith('rgba') ? '#ffffff' : f.color, (1 - k) * 0.9); glow(f.x, f.y, f.r * 0.4, '#ffffff', (1 - k) * (1 - k) * 0.7 * exposure); break;
       case 'slash': {
         ctx.globalAlpha = 1 - k; ctx.globalCompositeOperation = 'lighter'; ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.a); const sw = (k * 1.9 - 1.2) * f.flip;
         ctx.strokeStyle = f.color; ctx.lineWidth = f.big ? 13 : 8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(-f.r * 0.5, 0, f.r * 1.1, Math.min(-1.2 * f.flip, sw), Math.max(-1.2 * f.flip, sw)); ctx.stroke(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = f.big ? 5 : 3; ctx.stroke(); ctx.restore(); break;
@@ -370,6 +370,7 @@ function drawFx(under) {
       case 'bolt': ctx.globalAlpha = 1 - k; ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'round'; ctx.strokeStyle = f.color; ctx.lineWidth = 9; jag(f.x, f.y, f.x2, f.y2, f.seed + Math.floor(f.t * 30) * 7, 38); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; jag(f.x, f.y, f.x2, f.y2, f.seed + Math.floor(f.t * 30) * 7, 38); break;
       case 'beam': ctx.globalAlpha = 1 - k; ctx.globalCompositeOperation = 'lighter'; line(f.x, f.y, f.x2, f.y2, f.color, f.width * 2); line(f.x, f.y, f.x2, f.y2, '#ffffff', f.width * 0.6); break;
       case 'pillar': { ctx.globalCompositeOperation = 'lighter'; const X = px(f.x, 900), Y = py(f.y, 900), g = ctx.createLinearGradient(f.x, f.y, X, Y); g.addColorStop(0, rgba(f.color, 0.75 * (1 - k))); g.addColorStop(1, rgba(f.color, 0)); ctx.strokeStyle = g; ctx.lineWidth = 54 * (1 - k * 0.7); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(X, Y); ctx.stroke(); ctx.globalCompositeOperation = 'source-over'; glow(f.x, f.y, 100, f.color, 1 - k); break; }
+      case 'voxel': case 'muzzle': case 'glitch': case 'ripple': drawExtraFx(f, k); break;
       case 'coin': { const p = state.player; if (!p) break; const x = lerp(f.x, p.x, k * k), y = lerp(f.y, p.y, k * k) - Math.sin(k * Math.PI) * 26; shape([x, y - 6, x + 5, y, x, y + 6, x - 5, y], '#ffe066'); glow(x, y, 16, '#ffe066', 0.8); break; }
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -449,6 +450,10 @@ function drawBars(u) {
     shape([x - 25, y - 3, x - 3, y - 3, x - 3, y + 18, x - 19, y + 18, x - 25, y + 12], '#070913', TEAM[u.team].main, 2);
     ctx.fillStyle = '#fff'; ctx.font = `700 15px ${FONT}`; ctx.fillText(String(u.level), x - 14, y + 13);
     ctx.font = `600 15px ${FONT}`; const name = u === p ? 'You' : nameOf(u); ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(name, u.x + 1, y - 7); ctx.fillStyle = u === p ? '#fff' : TEAM[u.team].light; ctx.fillText(name, u.x, y - 8);
+  } else if (u.kind === 'twin') {
+    const mine = u.owner === p, y = u.y - u.r - 30;
+    if (u.hp < u.maxHp) bar(u.x - 32, y + 4, 64, 5, u, col);
+    ctx.font = `600 14px ${FONT}`; const text = mine ? 'Twin' : `${nameOf(u.owner)}'s Twin`; ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(text, u.x + 1, y - 1); ctx.fillStyle = TEAM[u.team].light; ctx.fillText(text, u.x, y - 2);
   } else if (u.kind === 'creep' || u.kind === 'neutral' || u.kind === 'turret') {
     if (u.kind === 'neutral' && !u.angry && u.hp >= u.maxHp) return;
     // Yellow bar: the player can finish this drone with one attack.
@@ -486,25 +491,35 @@ function render(dt) {
   let sx = 0, sy = 0;
   if (state.shake > 0 && !reducedMotion && settings.shake) { const q = state.shake * state.shake * 26 * dpr, t = clock() * 34; sx = Math.sin(t) * q; sy = Math.sin(t * 1.31 + 2) * q; }
   ctx.fillStyle = '#05060d'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!reducedMotion && settings.shake) { sx -= cam.kx * s; sy -= cam.ky * s; }
   ctx.setTransform(s, 0, 0, s, canvas.width / 2 - cam.x * s + sx, canvas.height / 2 - cam.y * s + sy);
   const x0 = cam.x - view.w / 2 - 60, x1 = cam.x + view.w / 2 + 60, top = cam.y - view.h / 2 - 170, bottom = cam.y + view.h / 2 + 170;
 
   drawGround(x0, x1);
+  drawWet();
+  drawDecals(x0, x1);
   drawFx(true);
   const seen = state.units.filter(u => u.x > x0 - 140 && u.x < x1 + 140 && (u.kind === 'beacon' || (u.y > top && u.y < bottom))).sort((a, b) => a.y - b.y);
-  for (const u of seen) if (u.kind === 'creep' || u.kind === 'neutral') { if (u.type === 'warden') drawWarden(u); else drawMachine(u); } else if (u.kind === 'turret') drawTurret(u); else if (u.kind === 'boss') drawWarden(u);
-  for (const u of seen) if (u.kind === 'hero') drawHero(u);
+  const pushed = (u, draw) => { if (!u.jx && !u.jy) { draw(u); return; } ctx.save(); ctx.translate(u.jx, u.jy); draw(u); ctx.restore(); };
+  for (const u of seen) if (u.kind === 'creep' || u.kind === 'neutral') pushed(u, u.type === 'warden' ? drawWarden : drawMachine); else if (u.kind === 'turret') pushed(u, drawTurret); else if (u.kind === 'boss') drawWarden(u);
+  for (const u of seen) if (u.kind === 'hero') pushed(u, drawHero);
   drawLight();
   drawLanePulse(x0, x1);
+  drawTrack(x0, x1);
+  drawTrails();
+  drawMemory();
+  for (const u of seen) if (u.kind === 'twin') pushed(u, drawTwin);
   drawAoes();
   drawPowers();
   for (const u of seen) if (u.kind === 'tower') drawTower(u); else if (u.kind === 'beacon') drawBeacon(u);
   drawProjectiles();
   drawFx(false);
   drawLasers();
+  drawTrain();
   drawSteam(x0, x1);
   drawLamps(x0, x1);
   drawBuildings(x0, x1);
+  drawBoards(x0, x1);
   drawKoi(x0, x1);
   drawTraffic(x0, x1);
   drawRain();
@@ -516,7 +531,7 @@ function render(dt) {
     grayLevel += ((dead ? 0.8 : 0) - grayLevel) * Math.min(1, dt * 4);
     const flashes = settings.flashes && !reducedMotion ? 1 : 0;
     renderPost(canvas, {
-      time: clock() % 1000, hurt: state.hurt * flashes, low, gray: grayLevel, split: flashes, glow: 1,
+      time: clock() % 1000, hurt: state.hurt * flashes, low, gray: grayLevel, split: flashes, glow: exposure * (1 + cityHeat * (0.1 + 0.14 * beat())), rush: rushLevel, heat: cityHeat,
       glitch: flashes * Math.max(clamp((state.hurt - 0.45) * 1.6, 0, 1), power < 1 && power > 0 ? 0.5 : 0, ui.glitch || 0),
       shocks: state.shocks.map(q => { const k = q.t / q.life; return [0.5 + (q.x - cam.x) / view.w, 0.5 - (q.y - cam.y) / view.h, k * 0.75, q.power * (1 - k)]; }),
     });
