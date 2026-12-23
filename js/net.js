@@ -9,11 +9,11 @@
    host to guest:  room, start, snap, stop, old, full, beat, bye
    guest to host:  hello, pick, order, beat, bye
    ===================================================================== */
-const NET_VERSION = 2;                // change it when the messages change, so different versions do not play together
+const NET_VERSION = 3;                // change it when the messages change, so different versions do not play together
 const MAX_GUESTS = 2;
 const SNAP_EVERY = 1 / 30;            // seconds between two pictures of the match
 const LOST_AFTER = 12000;             // ms without any message: the other side is gone
-const CONNECT_TIME = 32000, TRY_AGAIN = 2000, MAX_TRIES = 10, MEET_AGAIN = 5000;   // ms: when to give up, when to start one more try to reach the host, and one more try to reach the meeting server
+const CONNECT_TIME = 32000, TRY_AGAIN = 2000, MAX_TRIES = 10, MEET_AGAIN = 2000, MAX_MEETS = 9;   // ms: when to give up, when to start one more try to reach the host, and one more try to reach the meeting server
 // These servers only tell a browser its own internet address. The default list of PeerJS also has
 // relay servers that do not exist any more, and waiting for them makes many tries fail.
 const PEER_OPTIONS = { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
@@ -25,7 +25,7 @@ const cleanNick = v => String(v || '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim()
 net.nick = cleanNick(store.get('nick', ''));
 const known = (table, id, other) => (typeof id === 'string' && Object.hasOwn(table, id) ? id : other);
 const round = (v, k = 10) => Math.round(v * k) / k;
-const forFriends = id => MODES[id].size === 3;              // only team matches have places for friends
+const forFriends = id => MODES[id].size === 3 || !!MODES[id].friends;              // 1v1 has no place for friends
 
 /* =====================================================================
    Connection
@@ -44,43 +44,50 @@ function send(conn, msg) {
   try { conn.send(typeof msg === 'string' ? msg : JSON.stringify(msg)); } catch (e) { /* a closed connection is found by the timer */ }
 }
 const readable = fn => data => { let m = null; try { m = JSON.parse(data); } catch (e) { return; } if (m && typeof m === 'object') fn(m); };
-const NO_SERVER = 'Could not reach the meeting server. Check your internet and try again.';
+const NO_SERVER = 'Could not reach the meeting server. Some networks block it. Try again, try another network, or turn your VPN on or off.';
 
 async function connect(role, room, begin) {
   const session = ++net.session, mine = () => session === net.session;
-  Object.assign(net, { role, room, link: '', problem: '', guests: [], seats: [], me: 0, sent: '', picks: 0, conn: null, peer: null, meets: 0, peerAt: 0, beatAt: 0, startedAt: performance.now() });
+  Object.assign(net, { role, room, link: '', problem: '', guests: [], seats: [], me: 0, sent: '', picks: 0, conn: null, peer: null, openPeer: null, met: false, copied: false, meets: 0, peerAt: 0, beatAt: 0, startedAt: performance.now() });
   startTimer();
   refreshMenu();
   try { await loadPeer(); } catch (e) { if (mine()) closeRoom(NO_SERVER); return; }
   if (!mine()) return;
   net.openPeer = () => {
-    if (net.peer) { net.peer.destroy(); if (role === 'host') net.room = newId(); }          // the server can still hold the old name
-    const peer = net.peer = new Peer(role === 'host' ? net.room : newId(), PEER_OPTIONS);
-    net.peerAt = performance.now();
-    peer.on('open', () => { if (mine() && net.peer === peer) begin(peer); });
-    peer.on('disconnected', () => setTimeout(() => { if (mine() && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 2500));   // only the meeting server, friends stay connected
+    const id = newId(), peer = new Peer(id, PEER_OPTIONS);
+    meetings.add(peer); net.peerAt = performance.now();
+    peer.on('open', () => {
+      if (net.peer === peer) return;                                                          // only connected again
+      meetings.delete(peer);
+      if (!mine() || net.met) { peer.destroy(); return; }
+      net.met = true; net.peer = peer; if (role === 'host') net.room = id;
+      dropMeetings(); begin(peer);
+    });
+    peer.on('disconnected', () => setTimeout(() => { if (mine() && net.peer === peer && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 2500));   // only the meeting server, friends stay connected
     peer.on('error', e => {
-      if (!mine() || net.peer !== peer) return;
+      if (!mine() || (net.peer !== peer && !meetings.has(peer))) return;
       if (e.type === 'peer-unavailable') closeRoom('This room is closed. Ask your friend for a new link.');
       else if (e.type === 'browser-incompatible') closeRoom('This browser cannot play with friends. Try a new version of Chrome, Firefox or Safari.');
-      else if (!peer.open && meeting()) net.peerAt = 0;                                        // try again at the next tick of the timer
+      else if (meetings.delete(peer)) { peer.destroy(); if (!meetings.size) net.peerAt = 0; }     // try again at the next tick of the timer
     });
   };
   net.openPeer();
 }
-// Still waiting for the meeting server for the first time? One request can hang without an error, so the timer tries again.
-const meeting = () => !!net.peer && (net.role === 'host' ? !net.link : !net.conn && !tries.size);
+// The first contact with the meeting server. One request can hang without an error, so the timer starts more of them. The first answer wins.
+const meetings = new Set();
+const meeting = () => !!net.openPeer && !net.met;
+function dropMeetings() { for (const p of meetings) p.destroy(); meetings.clear(); }
 const newId = () => 'twin-' + [...crypto.getRandomValues(new Uint8Array(12))].map(n => 'abcdefghijkmnpqrstuvwxyz23456789'[n % 32]).join('');
 
 function openRoom() {
   if (!forFriends(sel.type)) { net.myType = sel.type; sel.type = 'team'; }
-  net.note = 'Making a room…';
+  net.note = 'Making your invite link. This can take up to 30 seconds.';
   connect('host', newId(), peer => {
     if (net.link) return;             // connected to the server again
     net.link = location.href.split('#')[0] + '#join=' + net.room;
     net.note = /^(localhost|127\.|\[::1\])/.test(location.hostname) || location.protocol === 'file:'
       ? 'You run the game from your own computer, so this link works only here. Open the online version to play with friends.'
-      : 'Send this link to 1 or 2 friends. Bots take the free places.';
+      : 'Copy the link and send it to 1 or 2 friends. Bots take the free places.';
     peer.on('connection', conn => {
       conn.on('data', readable(m => fromGuest(conn, m)));
       conn.on('close', () => dropGuest(conn));
@@ -120,7 +127,7 @@ function closeRoom(problem) {
   const wasOn = net.on, everybody = net.role === 'host' ? net.guests.map(g => g.conn) : [net.conn], peer = net.peer;
   for (const c of everybody) send(c, { k: 'bye' });
   setTimeout(() => { if (peer) peer.destroy(); }, 150);                    // time for the last message
-  tries.clear();
+  tries.clear(); dropMeetings();
   if (net.worker) net.worker.stop();
   if (net.myDiff) sel.diff = net.myDiff;
   if (net.myType) sel.type = net.myType;
@@ -146,7 +153,7 @@ function onTimer() {
   const now = performance.now();
   if (now - net.beatAt > 1000) {
     net.beatAt = now;
-    if (meeting() && now - net.peerAt > MEET_AGAIN) { if (net.meets++ < 5) net.openPeer(); else { closeRoom(NO_SERVER); return; } }
+    if (meeting() && now - net.peerAt > MEET_AGAIN) { if (net.meets++ < MAX_MEETS) net.openPeer(); else { closeRoom(NO_SERVER); return; } }
     if (net.role === 'host') for (const g of net.guests.slice()) { send(g.conn, { k: 'beat' }); if (now - g.lastAt > LOST_AFTER) dropGuest(g.conn); }
     else if (net.conn) { send(net.conn, { k: 'beat' }); if (now - net.lastAt > LOST_AFTER) { closeRoom('The connection to your friend was lost.'); return; } }
     else if (now - net.startedAt > CONNECT_TIME) { closeRoom('Could not connect to your friend. Some office or school networks block it. Try another network.'); return; }
@@ -227,11 +234,12 @@ function startOnline() {
   list.push = f => { if (sharing() && !net.to) shareFx(f); return Array.prototype.push.call(list, f); };
 }
 function sendStart(g, h) {
-  Object.assign(g, { h, events: [], units: new Map(), shots: new Set(), aoes: new Set(), rows: {} });
+  const crowd = state.heroes.filter(o => !o.oneLife);          // hunters of the Night Shift come later, with the snapshots
+  Object.assign(g, { h, known: crowd.length, events: [], units: new Map(), shots: new Set(), aoes: new Set(), rows: {} });
   send(g.conn, {
-    k: 'start', type: state.type, diff: state.diff, me: h.slot, t: round(state.time, 1000), teams: [0, 1].map(t => state.heroes.filter(o => o.team === t).map(o => o.def.id)),
+    k: 'start', type: state.type, diff: state.diff, me: h.slot, t: round(state.time, 1000), teams: [0, 1].map(t => crowd.filter(o => o.team === t).map(o => o.def.id)),
     crew: state.heroes.filter(o => o.team === DAWN).map(o => ({ gadget: o.gadget, paint: o.paint || 'factory', nick: o.nick })),
-    ids: [...state.heroes, ...structuresOf(DAWN), ...structuresOf(DUSK)].map(u => u.id),
+    ids: [...crowd, ...structuresOf(DAWN), ...structuresOf(DUSK)].map(u => u.id),
   });
 }
 // Called when somebody goes back to the menu.
@@ -297,7 +305,8 @@ const ready = t => (t > 0 ? at(t) : 0);
 const ownRow = h => [Math.floor(h.gold), Math.round(h.xp), h.cds.map(ready), ready(h.gadgetCd), h.stims, ready(h.stimCd), h.attackTarget ? h.attackTarget.id : 0, h.autoTarget ? 1 : 0,
   h.twinCd > 0 ? Math.ceil((state.time + h.twinCd) * 4) * 5 : 0, Math.round(h.flow.v), h.flow.rank, h.flow.chain, at(h.flow.chainAt - state.time), h.modPicks, h.offer ? h.offer.join() : ''];
 const worldRow = () => [round(state.bossAt), round(state.blackout.at), round(state.blackout.until), state.powers.map(s => (s.once ? [s.type || 0, Math.round(s.x), Math.round(s.y)] : s.type || 0)), state.camps.map(c => (c.units.some(u => u.alive) ? 1 : 0)),
-  [round(state.train.at, 100), state.train.dir, state.train.on ? 1 : 0, state.train.warned ? 1 : 0]];
+  [round(state.train.at, 100), state.train.dir, state.train.on ? 1 : 0, state.train.warned ? 1 : 0], nightRow(state.night)];
+const nightRow = n => (n ? [n.wave, n.on ? 1 : 0, n.on ? 0 : at(n.next), n.left, n.kills] : 0);
 
 function sendSnaps(last) {
   const units = state.units.map(u => ({ u, id: u.id, row: JSON.stringify(unitRow(u)) })), ids = new Set(units.map(o => o.id));
@@ -334,6 +343,7 @@ function sendSnaps(last) {
     add('an', aoeNew); add('ag', aoeGone);
     if (state.lasers.length || g.lasers) add('l', state.lasers.length ? state.lasers.map(l => `[${round(l.x)},${round(l.y)},${l.r},${round(l.t, 100)},${l.team},${l.src.id}]`) : ['0']);
     g.lasers = state.lasers.length > 0;
+    add('nh', state.heroes.slice(g.known).map(h => JSON.stringify([h.id, h.def.id, h.slot, h.level]))); g.known = state.heroes.length;
     const changed = [];
     heroes.forEach((row, i) => { if (g.rows[i] !== row) { g.rows[i] = row; changed.push(`[${i},${row}]`); } });
     add('h', changed);
@@ -412,6 +422,11 @@ function runEvent([name, ...args], quiet) {
 function takeSnap(s, quiet) {
   const T = s.t, left = v => (v ? Math.max(0, v / 20 - T) : 0);
   state.time = T; sight.snap = s;
+  for (const [id, hero, slot, level] of s.nh || []) {          // an enemy hero who comes with a wave. First, because turrets and Twins need their owner
+    const h = makeHero(known(HEROES, hero, 'archer'), DUSK, null, slot, { level });
+    Object.assign(h, { id, isNew: true, oneLife: true, mods: [], modPicks: 0, offer: null });
+    state.heroes.push(h); state.units.push(h); sight.units.set(id, h);
+  }
   for (const [id, kind, type, team, r, maxHp, born, owner, clock, len] of s.new || []) {
     const u = baseUnit(kind, team, 0, 0, r);
     Object.assign(u, { id, type, maxHp, born, isNew: true });
@@ -469,6 +484,8 @@ function takeSnap(s, quiet) {
     s.w[3].forEach((v, i) => { if (Array.isArray(v)) state.powers.push({ type: known(POWERS, v[0], null), x: v[1], y: v[2], once: true }); else state.powers[i].type = known(POWERS, v, null); });      // a list: a power-up that somebody dropped
     s.w[4].forEach((on, i) => { state.camps[i].units = on ? [{ alive: true }] : []; });
     const [trainAt, dir, on, warned] = s.w[5]; Object.assign(state.train, { at: trainAt, dir, on: !!on, warned: !!warned });
+    if (state.bossAt === null) state.bossAt = Infinity;          // JSON has no Infinity
+    if (state.night && s.w[6]) { const [wave, now, next, rest, broken] = s.w[6]; Object.assign(state.night, { wave, on: !!now, nextAt: next / 20, left: rest, kills: broken }); }
   }
   if (s.sum) s.sum.forEach(([hero, build, healed, taken, earned, twin], i) => { state.heroes[i].sum = { hero, build, heal: healed, taken, earned, twin }; });
   refreshInvulnerable();
@@ -510,6 +527,7 @@ function guestStep(dt) {
   p.gadgetCd = Math.max(0, p.gadgetCd - dt); p.stimCd = Math.max(0, p.stimCd - dt);
   p.twinCd = Math.max(0, p.twinCd - dt * (1 + FLOW_TWIN * p.flow.rank) / (state.rules.cd || 1));
   if (p.alive) recordTape(p); else p.tape.f.length = p.tape.e.length = 0;          // only for the picture: what the Twin would do
+  if (state.night) state.night.next = Math.max(0, (state.night.nextAt || 0) - T);
   const tr = state.train;
   if (tr.on) tr.y = trainStart(tr) + tr.dir * TRAIN.speed * (T - tr.at);
   layTrails();
@@ -544,16 +562,19 @@ function refreshLobby() {
     Object.assign(net.seats[net.me] || {}, { nick: pick.nick, hero: pick.hero, paint: pick.paint });
   }
   el.startScreen.classList.toggle('inRoom', !!net.role); el.matchPick.hidden = guest; el.lobby.hidden = !net.role && !net.problem;
-  el.lobbyNote.textContent = net.problem || net.note; el.invite.hidden = !host || !net.link; el.inviteLink.value = net.link;
+  el.lobbyNote.textContent = net.problem || net.note; el.invite.hidden = !host; el.inviteLink.value = net.link || 'Making your link…'; el.copyBtn.disabled = !net.link; el.seats.hidden = host && !net.link;
   el.nickInput.hidden = !net.role; el.leaveRoomBtn.textContent = net.role ? 'Leave room' : 'Close';
-  el.friendsBtn.hidden = !!net.role; el.friendsBtn.textContent = net.problem && net.room.startsWith('twin-') && location.hash ? 'Try to join again' : 'Play with friends';
+  // For the host, the same button that made the room now copies the link.
+  el.friendsBtn.hidden = guest; el.friendsBtn.disabled = host && !net.link; el.friendsBtn.classList.toggle('hot', host && !!net.link && !net.copied);
+  el.friendsBtn.textContent = host ? (net.link ? 'Copy invite link' : 'Making your invite link…') : net.problem && location.hash ? 'Try to join again' : 'Play with friends';
+  el.pauseCopy.hidden = !host || !net.link || net.guests.length >= MAX_GUESTS;                 // friends can also join a running match
   el.startBtn.disabled = el.againBtn.disabled = guest;
   el.startBtn.textContent = guest ? 'Waiting for the host' : 'Start battle'; el.againBtn.textContent = guest ? 'Waiting for the host' : 'Play again';
   const taken = net.role ? net.seats.filter((s, i) => i !== net.me).map(s => s.hero) : [];
   for (const b of el.heroPick.children) b.disabled = taken.includes(b.dataset.id);
   for (const b of el.diffPick.children) b.disabled = guest;
   for (const b of el.sizePick.children) { b.disabled = host && !forFriends(b.dataset.id); b.title = b.disabled ? 'You cannot play this one with friends' : ''; }
-  if (host) el.sizeNote.textContent = sel.type === 'team' ? 'You and your friends against three enemy heroes.' : MODES[sel.type].note;
+  if (host) el.sizeNote.textContent = sel.type === 'team' ? 'You and your friends against three enemy heroes.' : MODES[sel.type].note + (MODES[sel.type].night && career.nightTeam ? ` Your best with friends: wave ${career.nightTeam}.` : '');
   el.seats.innerHTML = '';
   if (net.seats.length) for (let i = 0; i < 1 + MAX_GUESTS; i++) {
     const s = net.seats[i];
@@ -565,10 +586,16 @@ el.nickInput.value = net.nick;
 el.nickInput.addEventListener('input', () => { net.nick = cleanNick(el.nickInput.value); store.set('nick', net.nick); refreshLobby(); });
 el.nickInput.addEventListener('change', () => { el.nickInput.value = net.nick; });
 el.inviteLink.addEventListener('focus', () => el.inviteLink.select());
-press('friendsBtn', () => { if (net.problem && location.hash) { net.problem = ''; joinFromLink(); } else { if (location.hash) history.replaceState(null, '', location.href.split('#')[0]); openRoom(); } }, true);
+press('friendsBtn', () => { if (net.role === 'host') copyLink(el.friendsBtn); else if (net.problem && location.hash) { net.problem = ''; joinFromLink(); } else { if (location.hash) history.replaceState(null, '', location.href.split('#')[0]); openRoom(); } }, true);
 press('leaveRoomBtn', () => closeRoom(), true);
-press('copyBtn', async () => {
+async function copyLink(btn) {
   let ok = true;
-  try { await navigator.clipboard.writeText(net.link); } catch (e) { el.inviteLink.focus(); el.inviteLink.select(); ok = document.execCommand('copy'); }
-  el.copyBtn.textContent = ok ? 'Copied' : 'Press Ctrl+C'; setTimeout(() => { el.copyBtn.textContent = 'Copy link'; }, 1600);
-}, true);
+  try { await navigator.clipboard.writeText(net.link); } catch (e) {          // the browser can forbid it: try the old way
+    const t = document.createElement('textarea'); t.value = net.link; document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove();
+  }
+  if (ok) net.copied = true; else if (!el.startScreen.hidden) el.inviteLink.select();
+  refreshLobby();
+  btn.textContent = ok ? (btn === el.copyBtn ? 'Copied' : 'Copied. Now send it to a friend') : 'Press Ctrl+C or Cmd+C';
+  setTimeout(() => { el.copyBtn.textContent = 'Copy link'; el.pauseCopy.textContent = 'Copy invite link'; refreshLobby(); }, 2200);
+}
+press('copyBtn', () => copyLink(el.copyBtn), true); press('pauseCopy', () => copyLink(el.pauseCopy), true);

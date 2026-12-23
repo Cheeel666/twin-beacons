@@ -183,8 +183,9 @@ function updateNight(dt) {
     n.next -= dt;
     if (n.next < 4 && Math.ceil(n.next) !== was && n.next > 0) sfx('tick');
     if (n.next > 0) return;
-    n.wave++; n.on = true; n.time = 0; if (n.wave >= 10) state.flags.night10 = true; if (n.wave >= 20) state.flags.night20 = true; n.queue.push(...NIGHT.list(n.wave));
-    const hunters = NIGHT.hunters(n.wave);
+    const team = state.size > 1;
+    n.wave++; n.on = true; n.time = 0; n.queue.push(...NIGHT.list(n.wave, team));
+    const hunters = NIGHT.hunters(n.wave, team);
     for (let i = 0; i < hunters; i++) addHunter(n.wave, i);
     announce(`Wave ${n.wave}`, hunters ? (hunters > 1 ? `${hunters} enemy heroes come with it` : 'An enemy hero comes with it') : n.wave % 5 === 0 ? 'A Warden leads them' : 'Protect the Beacon', n.wave % 5 === 0 || hunters ? 'bad' : 'dark');
   }
@@ -202,13 +203,13 @@ function updateNight(dt) {
   announce(`Wave ${n.wave} cleared`, `+${prize} credits. Your Beacon repairs itself a little`, 'good');
 }
 function nightSpawn(type, wave) {
-  const x = NIGHT.spawnX + rand(0, 160), off = rand(-95, 95), k = NIGHT.grow(wave) * (NIGHT_SKILL[state.diff] || 1), c = makeCreep(type, DUSK, x, laneY(x) + off, off);
+  const x = NIGHT.spawnX + rand(0, 160), off = rand(-95, 95), k = NIGHT.grow(wave) * (NIGHT_SKILL[state.diff] || 1) * (state.size > 1 ? NIGHT.tough : 1), c = makeCreep(type, DUSK, x, laneY(x) + off, off);
   c.maxHp = c.hp = Math.round(c.maxHp * k * (type === 'warden' ? 0.8 : 1)); c.dmg *= Math.pow(k, 0.8); c.gold = Math.round(c.gold * 0.8);
   if (type === 'melee' || type === 'scrap') c.speed *= 1 + Math.min(0.3, wave * 0.012);
   fxRing(c.x, c.y, 50, 10, 0.3, TEAM[DUSK].main, 4);
 }
 function addHunter(wave, i) {
-  const used = state.heroes.filter(h => h.alive).map(h => h.def.id), id = pick(HERO_IDS.filter(o => !used.includes(o) && o !== 'medic'));
+  const used = state.heroes.filter(h => h.alive).map(h => h.def.id), free = HERO_IDS.filter(o => !used.includes(o) && o !== 'medic'), id = pick(free.length ? free : HERO_IDS.filter(o => o !== 'medic'));
   const h = makeHero(id, DUSK, DIFFS[state.diff] || DIFFS.normal, i, { level: Math.min(MAX_LEVEL, 2 + Math.round(wave * 0.9)) });
   h.oneLife = true; h.gold = 400 * wave;
   for (let k = 0; k < 6; k++) { const it = nextBuy(h, h.def.build); if (!it) break; const { price, bag } = priceOf(h, it); h.gold -= price; h.items = [...bag, it]; recomputeStats(h); }

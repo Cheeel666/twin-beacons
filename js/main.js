@@ -75,12 +75,12 @@ function showEnd() {
   const f = state.flags, checks = {
     first: won, clean: won && p.deaths === 0, hard: won && (state.diff === 'hard' || state.diff === 'chrome'), team: won && state.size === 3, fast: won && state.time < 480,
     triple: f.triple, warden: f.warden, dark: f.dark, farm: f.farm || p.lastHits >= 80, everyone: HERO_IDS.every(id => career.heroWins[id]),
-    twin: f.twin, gap: f.gap, unreal: f.unreal, dodge: f.dodge, night10: f.night10, night20: f.night20,
+    twin: f.twin, gap: f.gap, unreal: f.unreal, dodge: f.dodge, night10: !!night && night.wave >= 10, night20: !!night && night.wave >= 20,
   };
   for (const id in ACHIEVEMENTS) if (checks[id] && !career.ach[id]) { career.ach[id] = 1; got.push(id); }
   // reputation
-  const record = night && night.wave > (career.night || 0);
-  if (record) career.night = night.wave;
+  const best = state.size > 1 ? 'nightTeam' : 'night', record = night && night.wave > (career[best] || 0);          // with friends you have another record
+  if (record) career[best] = night.wave;
   const rows = [night ? [`Reached wave ${night.wave}`, night.wave * 14] : [won ? 'Victory' : 'Match played', won ? 120 : 50], ['Kills and assists', p.kills * 7 + p.assists * 4], ['Last hits', Math.round(p.lastHits * 0.4)], [`Grade ${grade.g}`, { S: 60, A: 40, B: 25, C: 10, D: 0 }[grade.g]]];
   const base = rows.reduce((n, r) => n + r[1], 0);
   if (diff.rep !== 1) rows.push([`${diff.label} enemies`, Math.round(base * (diff.rep - 1))]);
@@ -95,7 +95,7 @@ function showEnd() {
   el.endEyebrow.textContent = `${p.def.name}, ${p.def.title} · ${MODES[state.type].label} · ${diff.label} · ${fmtTime(state.time)}`;
   el.endTitle.textContent = el.endTitle.dataset.text = night ? `Wave ${night.wave}` : won ? 'Victory' : 'Defeat';
   const twin = p.sum.twin >= 1 ? ` Your Twin dealt ${num(p.sum.twin)} damage to heroes.` : '';
-  el.endLede.textContent = night ? `The Beacon is dark. You reached wave ${night.wave} and broke ${night.kills} machines.${record ? ' This is your new record!' : ` Your record is wave ${career.night}.`}` : (won ? 'The enemy Beacon is dark. Tonight the city glows in your colors.' : 'Your Beacon went dark. Try other upgrades, another hero, or easier enemies.') + twin;
+  el.endLede.textContent = night ? `The Beacon is dark. ${state.size > 1 ? 'Your team' : 'You'} reached wave ${night.wave} and broke ${night.kills} machines.${record ? ' This is your new record!' : ` Your record${state.size > 1 ? ' with friends' : ''} is wave ${career[best]}.`}` : (won ? 'The enemy Beacon is dark. Tonight the city glows in your colors.' : 'Your Beacon went dark. Try other upgrades, another hero, or easier enemies.') + twin;
   el.endTable.innerHTML = scoreTable(true);
   el.endCard.innerHTML = `<div class="frame" style="--hero:${p.look.accent}">${portrait(p.def.id, p.look)}<span class="scan"></span><div class="grade g${grade.g}"><small>Grade</small><b>${grade.g}</b></div></div>
     <h3>Reputation <em>+${gain}</em></h3><dl class="gain">${rows.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${v > 0 ? '+' : ''}${v}</dd>`).join('')}</dl>

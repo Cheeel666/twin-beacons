@@ -1449,7 +1449,7 @@ function draftTeam(first, size, avoid) {
   return team;
 }
 function newMatch(mode, opts = {}) {
-  const type = MODES[opts.type] ? opts.type : 'team', rules = MODES[type], size = rules.size;
+  const type = MODES[opts.type] ? opts.type : 'team', rules = MODES[type], size = opts.crew ? 3 : rules.size;       // friends always play in a team of three
   resetState();
   state.mode = mode; state.type = type; state.diff = opts.diff || 'normal'; state.size = size; state.rules = rules;
   if (rules.bossFirst) state.bossAt = rules.bossFirst;

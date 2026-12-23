@@ -12,7 +12,7 @@ const fmtTime = t => { const s = Math.max(0, Math.floor(t)); return Math.floor(s
 const num = v => Math.round(v).toLocaleString('en-US');
 
 /* ---------- saved progress ---------- */
-const career = Object.assign({ level: 1, xp: 0, wins: 0, matches: 0, kills: 0, time: 0, ach: {}, heroWins: {}, night: 0 }, store.get('career', {}));
+const career = Object.assign({ level: 1, xp: 0, wins: 0, matches: 0, kills: 0, time: 0, ach: {}, heroWins: {}, night: 0, nightTeam: 0 }, store.get('career', {}));
 const sel = Object.assign({ hero: 'archer', diff: 'normal', type: 'duel', gadgets: {}, paints: {} }, store.get('choice', {}));
 if (!HEROES[sel.hero]) sel.hero = 'archer';
 if (!DIFFS[sel.diff]) sel.diff = 'normal';

@@ -19,14 +19,14 @@ If the game runs slowly, open **Settings** and choose a lower graphics quality. 
 You and one or two friends play in one team against three computer heroes.
 
 1. Click **Play with friends** in the menu. You are the host now.
-2. Send the link to your friends. They open it and choose a hero.
+2. Click **Copy invite link** and send the link to your friends. The link needs a few seconds to appear. During a match you can find it in the menu (Esc). They open it and choose a hero.
 3. Click **Start battle**. A bot plays every free place.
 
 Good to know:
 
 - The match runs in the host's browser. If the host closes the page, the match ends for everybody. Using another tab is fine.
 - If a friend leaves, a bot plays their hero. The friend can open the same link again and come back.
-- The host chooses **3v3** or **Rush**. Night Shift and 1v1 are only for one player.
+- The host chooses **3v3**, **Rush** or **Night Shift**. Only 1v1 is for one player.
 - Everybody has their own Twin, mods and Flow.
 - The menu does not pause a match with friends. There is also no slow motion, and the match goes on while you choose a mod. The cards are small then, so you can still play.
 - Send a link from the online version of the game. A link from your own computer works only there.
@@ -97,7 +97,7 @@ Before a match you also choose one of five gadgets (for example a short jump or 
 - **1v1.** You against one enemy hero.
 - **3v3.** You and two computer teammates against three enemy heroes. A kill gives 220 credits, and helping with a kill gives 110.
 - **Rush.** A fast 3v3, about 6 minutes. You start at level 3, abilities are ready much sooner, and you get twice as many mods.
-- **Night Shift.** You alone against wave after wave of machines. How long can your Beacon stand? The game saves your best wave.
+- **Night Shift.** You alone, or a team of three, against wave after wave of machines. How long can your Beacon stand? A team meets twice as many machines, and they are stronger. The game saves your best wave, alone and with friends.
 - Enemy skill: Easy, Normal, Hard or Full Chrome. New to this kind of game? Start on Easy.
 
 After each match you get a grade and reputation points. Reputation opens new paint jobs. There are also 16 achievements. Your progress is saved in your browser.

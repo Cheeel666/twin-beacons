@@ -304,7 +304,7 @@ function aiThink(h) {
   }
 
   // Fewer friends than enemies here? Go back to our tower and wait for teammates.
-  if (state.size > 1 && close && dist(h, close) < 900) {
+  if (state.size > 1 && !h.oneLife && close && dist(h, close) < 900) {
     const tower = structuresOf(h.team).find(s => s.alive);
     if (foesNear(h, h, 950).length > heroesNear(h.team, h, 950).length && dist(h, tower) > 380 && (h.x - tower.x) * dir > 0) {
       ai.fighting = false;

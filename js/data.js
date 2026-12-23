@@ -170,7 +170,7 @@ const MODES = {
   team:  { label: '3v3', size: 3, note: 'You and two bot teammates against three enemy heroes.', buildingHp: 3.8, bossHp: 1.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
   rush:  { label: 'Rush', size: 3, note: 'A fast 3v3. Start at level 3, abilities are ready much sooner, and you get twice as many mods.', buildingHp: 2.3, bossHp: 1.2, xpShare: [1, 0.8, 0.7], goldShare: 0.5,
     level: 3, startGold: 1000, gold: 1.6, xp: 1.5, cd: 0.62, modLevels: [3, 5, 7, 9, 11, 13, 15, 17], bossFirst: 120, darkFirst: 180 },
-  night: { label: 'Night Shift', size: 1, night: true, note: 'You alone against wave after wave. Protect your Beacon as long as you can.', buildingHp: 2.4, bossHp: 1, xpShare: [1], goldShare: 0,
+  night: { label: 'Night Shift', size: 1, night: true, friends: true, note: 'Wave after wave of machines, alone or with friends. Protect your Beacon as long as you can.', buildingHp: 2.4, bossHp: 1, xpShare: [1, 0.75, 0.6], goldShare: 0.4,
     level: 2, startGold: 800, gold: 1, xp: 1, cd: 0.8, modLevels: [], darkFirst: 240 },
 };
 const MOD_LEVELS = [3, 7, 11, 15];
@@ -285,14 +285,15 @@ const MODS = {
 const TIERS = [null, { name: 'Common', color: '#8fb8ff', weight: 1 }, { name: 'Rare', color: '#c98bff', weight: 0.8 }, { name: 'Legendary', color: '#ffd23d', weight: 0.35 }];
 
 /* =====================================================================
-   Night Shift: one hero against waves of machines
+   Night Shift: one hero, or a team of three, against waves of machines
    ===================================================================== */
 const NIGHT = {
   pause: 9, limit: 48, spawnX: MID_X + 620,
   grow: n => 0.85 + 0.07 * (n - 1) + 0.008 * (n - 1) * (n - 1),
+  crowd: 2.2, tough: 1.7,                      // a team of three meets more machines, and they are stronger
   // what comes in wave n
-  list(n) {
-    const out = [], add = (type, count) => { for (let i = 0; i < Math.floor(count); i++) out.push(type); };
+  list(n, team) {
+    const k = team ? NIGHT.crowd : 1, out = [], add = (type, count) => { for (let i = 0; i < Math.floor(Math.floor(count) * k); i++) out.push(type); };
     add('melee', 4 + n * 0.6); add('ranged', 1 + n * 0.45);
     if (n % 2 === 0) add('scrap', 2 + n * 0.7);
     if (n >= 3) add('siege', (n - 1) / 3);
@@ -300,7 +301,7 @@ const NIGHT = {
     if (n % 5 === 0) add('warden', 1 + Math.floor(n / 15));
     return out;
   },
-  hunters: n => (n % 3 === 0 ? Math.min(3, 1 + Math.floor(n / 9)) : 0),    // enemy heroes who come with the wave
+  hunters: (n, team) => (n % 3 === 0 ? Math.min(3, (team ? 2 : 1) + Math.floor(n / 9)) : 0),    // enemy heroes who come with the wave
 };
 
 const xpNeed = level => 90 + 55 * (level - 1);
