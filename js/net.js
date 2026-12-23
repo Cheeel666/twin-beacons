@@ -9,7 +9,7 @@
    host to guest:  room, start, snap, stop, old, full, beat, bye
    guest to host:  hello, pick, order, beat, bye
    ===================================================================== */
-const NET_VERSION = 4;                // change it when the messages change, so different versions do not play together
+const NET_VERSION = 5;                // change it when the messages change, so different versions do not play together
 const SNAP_EVERY = 1 / 30;            // seconds between two pictures of the match
 const LOST_AFTER = 12000;             // ms without any message: the other side is gone
 const CONNECT_TIME = 32000, TRY_AGAIN = 2000, MAX_TRIES = 10, MEET_AGAIN = 2000, MAX_MEETS = 9;   // ms: when to give up, when to start one more try to reach the host, and one more try to reach the meeting server

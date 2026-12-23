@@ -327,6 +327,7 @@ const goldMul = h => (h.ai ? h.ai.cfg.goldMul : 1);
 // A turret and a Twin work for their owner.
 const actorOf = src => { while (src && src.owner) src = src.owner; return src; };
 const stunned = u => u.buffs.some(b => b.stun);
+const flying = u => u.buffs.some(b => b.id === 'flight');           // Efim in the air: nothing can hit him
 const inRange = (u, t, extra = 0) => dist(u, t) <= u.range + t.r + extra;
 function earn(h, amount) { amount *= (state.rules.gold || 1) * (mod(h, 'spender') ? 1.2 : 1); h.gold += amount; h.sum.earned += amount; }
 
@@ -335,6 +336,7 @@ function addBuff(u, buff) {
   const b = Object.assign({ t: buff.dur, acc: 0 }, buff);
   if (b.slow && u.kind === 'hero' && has(u, 'sprint')) b.slow *= 0.5;
   if (u.kind === 'boss' && (b.stun || b.slow)) return;               // too big to stop
+  if ((b.stun || b.slow || b.dot) && flying(u)) return;
   if (u.type === 'warden' && b.stun) b.t = b.dur *= 0.4;
   const i = u.buffs.findIndex(x => x.id === b.id);
   if (i >= 0) u.buffs[i] = b; else u.buffs.push(b);
@@ -509,6 +511,7 @@ function killUnit(u, src) {
         forPlayer(h, () => addText(u.x, u.y - 34, '+' + part, '#d9bd62', 17));
       }
       if (u.type === 'enforcer') {
+        gainStar(killer);
         for (const h of state.heroes) if (h.alive && h.team === killer.team && dist(h, u) < SHARE_RANGE) {
           addBuff(h, { id: 'rage', dur: 75, power: 0.12 });
           fxRing(h.x, h.y, 80, 20, 0.5, '#ff5b3d', 6);
@@ -533,7 +536,7 @@ function killUnit(u, src) {
     if (team === DAWN) setFlag('warden');
     announce(team === DAWN ? 'The Warden is yours' : 'The enemy took the Warden', team === DAWN ? 'It walks down the road and breaks towers. +160 credits' : 'It walks to your towers. Stop it!', team === DAWN ? 'good' : 'bad');
   } else if (u.kind === 'hero') {
-    u.deaths++;
+    u.deaths++; quip(u, 'fall');
     u.respawn = (5 + 1.7 * u.level) * (state.night ? 0.6 : 1);
     if (u.oneLife) u.gone = true;
     u.tape.f.length = u.tape.e.length = 0; u.steer = null;
@@ -558,6 +561,34 @@ function killUnit(u, src) {
   }
 }
 
+// Ed, "Wanted Level": 1 to 5 stars. Every number of stars has its own id, so friends see the right number too.
+const starsOf = u => { const b = u.buffs.find(o => o.id.startsWith('star')); return b ? Number(b.id[4]) : 0; };
+function gainStar(h) {
+  const n = starsOf(h) + 1, old = h.buffs.find(o => o.id.startsWith('star'));
+  if (h.def.id !== 'dev' || !h.alive || n > 5) return;
+  const star = { id: 'star' + n, dur: 9999, power: 0.03 * n, haste: 0.02 * n };
+  if (old) Object.assign(old, star); else addBuff(h, star);
+  fxRing(h.x, h.y, 90, 30, 0.4, '#ffd23d', 5);
+}
+// Some heroes like to talk. A speech bubble stays above them for a moment. when: an ability (0-3), 'kill', 'fall' or 'back'
+function quip(h, when) {
+  const list = h.def.quips && h.def.quips[when];
+  if (!list || state.mode !== 'play' || state.time < (h.quipAt || 0)) return;
+  h.quipAt = state.time + 6;
+  state.fx.push({ type: 'say', h, x: h.x, y: h.y, text: pick(list), life: 2.6, t: 0 });
+}
+// The secret of Ed: his old cheat code (V, then I). Highland cows, a flamingo and a sunset. It changes nothing in the fight.
+function cheatCode(h) {
+  if (h.def.id !== 'dev' || state.time < (h.cheatAt || 0)) return;
+  h.cheatAt = state.time + 20; h.quipAt = state.time + 6;
+  announce('Cheat activated', 'Number VI. Look at the road!', '');
+  for (const type of ['sunset', 'palms']) state.fx.push({ type, h, x: h.x, y: h.y, life: 8, t: 0 });              // one by one: friends get only the first thing of a push
+  state.fx.push({ type: 'say', h, x: h.x, y: h.y, text: 'I told them: the game needs cows!', life: 3, t: -2.6 });      // he speaks when the big title is gone
+  const n = reducedMotion ? 3 : 9;
+  for (let i = 0; i < n; i++) state.fx.push({ type: 'cow', x: h.x - 980 - i * 135 - (i === n - 1 ? 110 : rand(0, 40)), y: h.y, off: rand(-120, 120), v: 430 + rand(-15, 25), life: 7.6, t: 0, bird: i === n - 1, moo: i % 3 === 0, seed: rand(0, 9) });
+  sfxAt('bagpipes', h);
+}
+
 const MULTI = [, , 'Double kill', 'Triple kill', 'Quadra kill', 'Penta kill'];
 const STREAKS = { 3: 'On fire', 5: 'Unstoppable', 7: 'City legend' };
 // Full reward if an enemy hero helped in the last 8 seconds. A small reward if a tower or drones did it alone.
@@ -576,10 +607,11 @@ function rewardHeroKill(u, killer) {
       earn(h, Math.round((i === 0 ? prize : ASSIST_GOLD) * goldMul(h)));
       if (i === 0) h.kills++; else h.assists++;
       if (mod(h, 'shell')) { addBuff(h, { id: 'shell', dur: 6, shield: h.maxHp * 0.22 }); fxRing(h.x, h.y, 90, 40, 0.4, '#d8f7ff', 6); }
+      gainStar(h);
       if (isPerson(h)) { addFlow(h, i === 0 ? 38 : 22); h.twinCd = i === 0 ? 0 : Math.max(0, h.twinCd - 10); }
       grantXp(h, xp);
     });
-    winner.streak++;
+    winner.streak++; quip(winner, 'kill');
     winner.multi = state.time - winner.multiAt < 12 ? winner.multi + 1 : 1;
     winner.multiAt = state.time;
     winner.killTimes.push(state.time);
@@ -679,6 +711,7 @@ function castAbility(h, i, ax, ay) {
   ab.cast(h, ax, ay);
   if (h.mods.length) modCast(h, i);
   h.casts++; if (ab.ult) forPlayer(h, () => kick(0.05, 0.2));
+  quip(h, i);
   if (h.def.id === 'mage') addBuff(h, { id: 'surge', dur: 6, empower: 20 + 6 * h.level });
   if (has(h, 'phase')) addBuff(h, { id: 'afterimage', dur: 1.5, haste: 0.2 });
   return true;
@@ -740,7 +773,7 @@ function blast(o) {
   const own = actorOf(o.src);
   if (own.mods && mod(own, 'big') && !o.sized) { o = Object.assign({}, o, { r: o.r * 1.25, dmg: o.dmg * 1.1, sized: true }); fxRing(o.x, o.y, o.r * 0.6, o.r, 0.35, '#ffffff', 4); }
   for (const u of state.units.slice()) {
-    if (!u.alive || u.team === o.src.team || !isSoft(u)) continue;
+    if (!u.alive || u.team === o.src.team || !isSoft(u) || flying(u)) continue;
     if (Math.hypot(u.x - o.x, u.y - o.y) <= o.r + u.r) {
       if (o.pull && u.kind !== 'boss' && u.kind !== 'turret') {
         const p = freeSpot(lerp(u.x, o.x, o.pull), lerp(u.y, o.y, o.pull), u.r * 0.8);
@@ -786,6 +819,11 @@ function makeTurret(by, x, y) {
   u.hp = u.maxHp;
   state.units.push(u);
   fxRing(x, y, 60, 24, 0.35, h.look.accent, 5); fxSparks(x, y, h.look.accent, 10, 200, 4);
+}
+// A dash that hurts: with a blade, or with a car.
+function cutHit(h, u, d) {
+  if (d.car) { fxSparks(u.x, u.y, '#ffe9a8', 12, 340, 6); fxDebris(u.x, u.y, 3, h.look.accent); sfxAt('hit', h); } else fxSlash(h, u, true);
+  applyHit({ src: h, dmg: d.cut, slow: d.slow, slowDur: 1 }, u);
 }
 function startDash(h, dx, dy, len, dur, onEnd) {
   dodgeCheck(h);
@@ -945,6 +983,7 @@ function respawnHero(h) {
   if (h.ai) { h.ai.retreat = false; h.ai.fighting = false; }
   fxPillar(h.x, h.y, TEAM[h.team].main); fxRing(h.x, h.y, 10, 120, 0.6, TEAM[h.team].main, 6);
   forPlayer(h, () => { toast('You are back. Your team needs you.'); sfx('powerup'); });
+  quip(h, 'back');
 }
 
 // Heroes are hidden in steam or under a cloak, until they attack or an enemy hero comes close.
@@ -965,6 +1004,10 @@ function heroPassives(h, dt) {
     addBuff(h, { id: 'plates', dur: 9999, shield: h.maxHp * 0.1 });
   }
   if (h.def.id === 'medic') for (const o of state.heroes) if (o.alive && o.team === h.team && dist(o, h) < 650) heal(o, (2 + 0.5 * h.level) * dt, true, h);
+  if (h.def.id === 'pilot') {                         // Runway: a long walk charges the next attack
+    h.run = h.buffs.some(b => b.id === 'runway') ? 0 : (h.run || 0) + Math.min(1000, Math.hypot(h.vx, h.vy)) * dt;
+    if (h.run > 700) addBuff(h, { id: 'runway', dur: 6, haste: 0.12, empower: 16 + 6 * h.level });
+  }
   if (has(h, 'titan') && state.time - h.lastDamagedAt > 5) heal(h, h.maxHp * 0.02 * dt, true);
   if (has(h, 'cloak')) {
     h.staticT += dt;
@@ -1011,9 +1054,8 @@ function updateHero(h, dt) {
     if (d.cut) for (const u of state.units.slice()) {
       if (!u.alive || u.team === h.team || !isSoft(u) || d.hit.has(u) || dist(u, h) > u.r + h.r + 22) continue;
       d.hit.add(u);
-      fxSlash(h, u, true);
-      applyHit({ src: h, dmg: d.cut }, u);
-      if (!u.alive) h.cds[d.slot] = Math.min(h.cds[d.slot], 0.7);
+      cutHit(h, u, d);
+      if (!u.alive && !d.car) h.cds[d.slot] = Math.min(h.cds[d.slot], 0.7);
     }
     d.t -= dt;
     if (d.t <= 0) {
@@ -1208,8 +1250,13 @@ function updateProjectiles(dt) {
         const step = p.speed * dt / 2;
         p.x += p.dx * step; p.y += p.dy * step; p.traveled += step;
         for (const u of state.units) {
-          if (!u.alive || u.team === p.team || !isSoft(u) || p.hit.has(u.id)) continue;
+          if (!u.alive || p.hit.has(u.id)) continue;
+          if (p.gift && u.team === p.team && u.kind === 'hero' && Math.hypot(u.x - p.x, u.y - p.y) <= p.radius + u.r) {          // the plane drops a shield for teammates
+            p.hit.add(u.id); addBuff(u, { id: 'airdrop', dur: 5, shield: p.gift }); fxRing(u.x, u.y, 90, 40, 0.35, '#ffe3f1', 6);
+          }
+          if (u.team === p.team || !isSoft(u) || flying(u)) continue;
           if (Math.hypot(u.x - p.x, u.y - p.y) <= p.radius + u.r) {
+            if (p.boom) { done = true; break; }
             p.hit.add(u.id);
             applyHit(p, u);
             fxSparks(u.x, u.y, p.color, 6, 220, 5);
@@ -1218,6 +1265,7 @@ function updateProjectiles(dt) {
         }
         if (p.traveled >= p.range) done = true;
       }
+      if (done && p.boom) { blast({ src: p.src, x: p.x, y: p.y, r: p.boom, dmg: p.dmg }); fxExplode(p.x, p.y, p.boom * 0.5, p.color); sfxAt('pop', p); }
     }
     if (done) list.splice(i, 1);
   }
@@ -1234,12 +1282,15 @@ function updateAoes(dt) {
       fxRing(a.x, a.y, a.r * 0.3, a.r, 0.4, col, 8);
       if (a.style === 'rockets') { for (let k = 0; k < (a.big ? 6 : 2); k++) { const q = rand(0, TAU), d = rand(0, a.r * 0.75); fxExplode(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, a.big ? 60 : 44, col); } }
       else fxSparks(a.x, a.y, col, a.big ? 34 : 16, a.r * 2.2, 7);
+      if (a.style === 'release') { for (let k = 0; k < 6; k++) { const q = k * TAU / 6, d = a.r * 0.6; fxExplode(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, 54, k % 2 ? '#45f0d0' : '#ff8fa8'); } addText(a.x, a.y - 30, 'Out now!', '#ffe3ea', 52, true); }
+      if (a.style === 'haggis') fxDebris(a.x, a.y, 9, '#e89654');
+      if (a.style === 'luggage') { fxDebris(a.x, a.y, 14, '#ff8fc8'); fxSmoke(a.x, a.y, 4, 80); }
       if (a.style === 'quake') { fxCrack(a.x, a.y, a.r * 0.9); fxDebris(a.x, a.y, 16, '#8a90a8'); }
       state.fx.push({ type: 'flash', x: a.x, y: a.y, r: a.r * 1.2, life: 0.3, t: 0, color: col });
       if (a.big) { state.shake = Math.max(state.shake, Math.abs(a.x - cam.x) < 1000 ? 0.4 : 0); shockwave(a.x, a.y, 0.8); }
       if (a.style !== 'pop') scorch(a.x, a.y, a.r * 0.7);
       if (a.big) kick(0.035, 0, a.x);
-      sfxAt(a.style === 'ice' ? 'ice' : a.style === 'pop' ? 'pop' : 'boom', a);
+      sfxAt(a.style === 'ice' ? 'ice' : a.style === 'pop' ? 'pop' : a.style === 'haggis' ? 'splat' : 'boom', a);
     }
   }
   for (let i = state.lasers.length - 1; i >= 0; i--) {
@@ -1270,6 +1321,8 @@ function updateFx(dt) {
     else if (f.type === 'voxel') { if (f.t > 0) { f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.vz += 90 * dt; } }
     else if (f.type === 'casing') { f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.vz -= 700 * dt; f.rot += 18 * dt; if (f.z < 0) { f.z = 0; f.vz *= -0.4; f.vx *= 0.5; f.vy *= 0.5; } }
     else if (f.type === 'smoke') { f.x += f.vx * dt; f.y += f.vy * dt; }
+    else if (f.type === 'cow') { f.x += f.v * dt; f.y = laneY(f.x) + f.off; }
+    else if ((f.type === 'say' || f.type === 'sunset' || f.type === 'palms') && f.h && f.h.alive) { f.x = f.h.x; f.y = f.h.y; }
     if (f.t >= f.life) state.fx.splice(i, 1);
   }
   if (state.fx.length > 700) state.fx.splice(0, state.fx.length - 700);

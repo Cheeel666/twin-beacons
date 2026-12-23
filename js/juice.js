@@ -39,7 +39,7 @@ function extraLights(spot) {
   const r = state.train;
   if (r.on) for (let i = -1; i < 6; i++) { const y = r.y - r.dir * i * 260; spot(trackX(y), y, i < 0 ? 430 : 260, i < 0 ? '#fff0cf' : '#ffc777', i < 0 ? 0.55 : 0.3); }
   else if (r.warned) spot(MID_X, LANE_MID_Y, 420, '#ff3b3b', 0.35 + 0.35 * Math.sin(t * 9));
-  for (const f of state.fx) if (f.type === 'muzzle') spot(f.x, f.y, 160, f.color, 0.45);
+  for (const f of state.fx) if (f.type === 'muzzle') spot(f.x, f.y, 160, f.color, 0.45); else if (f.type === 'sunset') spot(f.x, f.y, 900, '#ff8fb4', 0.8 * Math.min(1, f.t * 2, (f.life - f.t) * 1.2));
 }
 
 /* ---------- wet streets: water on the ground mirrors the light that is near it ----------
@@ -109,10 +109,11 @@ function drawTwin(u) {
   // time ring: how much of the tape is left
   ctx.strokeStyle = rgba(t.main, 0.25); ctx.lineWidth = 5; circle(u.x, u.y, r + 17); ctx.stroke();
   ctx.strokeStyle = mine ? '#ffffff' : t.light; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(u.x, u.y, r + 17, -Math.PI / 2 + TAU * k, Math.PI * 1.5); ctx.stroke();
+  const fly = flightHeight(u);
   const figure = (dx, alpha, add) => {
     ctx.save(); ctx.globalAlpha = alpha * (wait ? 0.4 : 1); if (add) ctx.globalCompositeOperation = 'lighter';
-    ctx.translate(u.x + dx, u.y); ctx.rotate(u.facing); ctx.scale(1.14 * u.scale, 1.14 * u.scale);
-    heroFigure(u.def.id, TWIN_LOOKS[u.team], r / u.scale * (u.scale > 1 ? 1.1 : 1), { time, walk: u.walk, moving: u.moving, swing: u.swing, cast: state.time - (u.castAt || -9) < 0.25, flash: u.flash > 0.04, skin: t.light, flip: u.id % 2 ? 1 : -1 });
+    ctx.translate(px(u.x, fly) + dx, py(u.y, fly) - fly * 0.25); ctx.rotate(u.facing); ctx.scale(1.14 * u.scale, 1.14 * u.scale);
+    heroFigure(u.def.id, TWIN_LOOKS[u.team], r / u.scale * (u.scale > 1 ? 1.1 : 1), { time, walk: u.walk, moving: u.moving, car: u.def.id === 'dev' && !!u.dash, swing: u.swing, cast: state.time - (u.castAt || -9) < 0.25, flash: u.flash > 0.04, skin: t.light, flip: u.id % 2 ? 1 : -1, air: fly > 0 });
     ctx.restore();
   };
   const slip = reducedMotion ? 0 : Math.sin(time * 9 + u.id) > 0.8 ? rand(-9, 9) : 0;

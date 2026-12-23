@@ -192,7 +192,7 @@ function aiCastAtCreeps(h) {
       // cut through the group, but do not jump at an enemy hero
       const near = creeps.filter(c => dist(h, c) < a.range), c = near[near.length - 1];
       if (near.length >= 2 && safeSpot(h, c) && !foesNear(h, c, 380).length) { castAbility(h, i, c.x, c.y); return; }
-    } else if (a.kind === 'line' && (a.pierce || a.cone)) {
+    } else if (a.kind === 'line' && (a.pierce || a.cone || a.boom)) {
       const near = creeps.filter(c => dist(h, c) < a.range * 0.8);
       if (near.length >= 3) {
         const cx = near.reduce((s, c) => s + c.x, 0) / near.length, cy = near.reduce((s, c) => s + c.y, 0) / near.length;

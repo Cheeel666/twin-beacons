@@ -71,6 +71,8 @@ These keys are the same for both:
 - **Nix, Ghost Blade.** Becomes invisible, strikes, and is gone. Best against weak enemies.
 - **Juno, Street Medic.** Heals and protects teammates.
 - **Otto, Drone Engineer.** Builds a turret, pulls enemies together, and calls a laser from the sky.
+- **Ed, Rockstar Dev.** A game developer from Edinburgh. Throws a hot haggis, drives a car that is not his, and releases a very big game, a little late. He also has a secret. Listen to what he says.
+- **Efim, Sky Pilot.** Flies over walls, drops lost luggage on enemies, and calls a big plane that flies low over the street.
 
 Before a match you also choose one of five gadgets (for example a short jump or a shield) and a paint job.
 

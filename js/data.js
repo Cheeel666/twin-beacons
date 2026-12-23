@@ -597,6 +597,108 @@ const HEROES = {
         } },
     ],
   },
+  dev: {
+    id: 'dev', name: 'Ed', title: 'Rockstar Dev', role: 'ranged', color: '#ff8fa8', skin: '#f0c8b0',
+    look: { armor: '#20222e', cloth: '#8c2438', accent: '#ff8fa8', hair: '#33221b', visor: '#45f0d0' },
+    blurb: 'A rockstar game developer from Edinburgh. He must never talk about game VI. He talks about it all day.', tag: 'Fun and chaos', bars: [4, 2, 3, 4],
+    base: { hp: 650, hpL: 88, mana: 330, manaL: 36, dmg: 57, dmgL: 4.2, atkCd: 0.9, range: 475, speed: 338, r: 28, projSpeed: 1100 },
+    build: ['phase', 'cascade', 'gauntlet', 'overmind', 'virus', 'second'], gadget: 'overdrive',
+    passive: { name: 'Wanted Level', icon: 'star', desc: () => 'You get a star for each kill, assist or Enforcer, up to 5. Each star: +3% damage and +2% speed, until you fall.' },
+    // What he says. See quip() in game.js.
+    quips: {
+      0: ['Haggis!', 'Lunch is here!', 'It is a family recipe.', 'Do not ask what is inside.'],
+      1: ['One more bug…', 'I will sleep after the release.', 'This is not coffee.'],
+      2: ['I only borrowed it!', 'I park like this at work too.', 'Sorry! Wrong side of the road!'],
+      3: ['It comes out soon!', 'Watch the trailer first!', 'It is not late. It is polished.'],
+      kill: ['Bug fixed.', 'That was not in the trailer.', 'Closed. Cannot repeat it.', 'You are in the credits now.'],
+      fall: ['It worked on my computer…', 'I need a hotfix…', 'Please do not tell my boss…'],
+      back: ['Rain? I feel at home.', 'Version 2 of me. Fewer bugs.', 'You did not see the number on my hoodie.', 'Old cheat codes? Just type the number.'],
+    },
+    abilities: [
+      { name: 'Flying Haggis', icon: 'haggis', cd: 6, mana: 45, unlock: 1,
+        ai: { kind: 'aoeTarget', range: 720, radius: 150, delay: 0.55, cc: true },
+        desc: h => `Throw a hot haggis, a famous Scottish dish. It deals ${spellDmg(h, 80, 16)} damage in an area and slows enemies.`,
+        cast(h, ax, ay) {
+          const p = clampAim(h, ax, ay, 720);
+          spawnAoe({ src: h, x: p.x, y: p.y, r: 150, delay: 0.55, dmg: spellDmg(h, 80, 16), slow: 0.35, slowDur: 1.5, color: '232,150,84', style: 'haggis' });
+          sfxAt('throw', h);
+        } },
+      { name: 'Crunch Time', icon: 'can', cd: 14, mana: 45, unlock: 2,
+        ai: { kind: 'buff' },
+        desc: h => `Drink a very orange soda. For 4 seconds you attack 50% faster, run 15% faster, and heal ${spellDmg(h, 55, 12)} health.`,
+        cast(h) {
+          addBuff(h, { id: 'crunch', dur: 4, atkSpeed: 0.5, haste: 0.15, hot: spellDmg(h, 55, 12) / 4 });
+          fxRing(h.x, h.y, 20, 85, 0.4, '#ff9a2e', 6); fxSparks(h.x, h.y, '#ffb35c', 14, 240, 5);
+          sfxAt('soda', h);
+        } },
+      { name: 'Borrowed Car', icon: 'car', cd: 12, mana: 45, unlock: 3,
+        ai: { kind: 'dash', range: 480, cc: true },
+        desc: h => `Drive toward the pointer, also through walls. Enemies on your way take ${spellDmg(h, 62, 13)} damage and are slowed.`,
+        cast(h, ax, ay) {
+          const d = aimDir(h, ax, ay), len = clamp(d.len, 200, 480);
+          startDash(h, d.x, d.y, len, len / 1250, null);
+          Object.assign(h.dash, { cut: spellDmg(h, 62, 13), hit: new Set(), car: true, slow: 0.35 });
+          sfxAt('honk', h);
+        } },
+      { name: 'The Big Release', icon: 'release', cd: 58, mana: 100, unlock: 6, ult: true,
+        ai: { kind: 'aoeTarget', range: 800, radius: 280, delay: 1.5, cc: true },
+        desc: h => `The trailer slows enemies in an area. Then the game comes out, a little late: ${spellDmg(h, 200, 36)} damage and a 1 second stun.`,
+        cast(h, ax, ay) {
+          const p = clampAim(h, ax, ay, 800);
+          for (const u of state.units) if (u.alive && u.team !== h.team && isSoft(u) && dist(u, p) < 280 + u.r) addBuff(u, { id: 'slow', dur: 1.5, slow: 0.5 });
+          spawnAoe({ src: h, x: p.x, y: p.y, r: 280, delay: 1.5, dmg: spellDmg(h, 200, 36), stun: 1, color: '255,143,168', big: true, style: 'release' });
+          sfxAt('charge', h);
+        } },
+    ],
+  },
+  pilot: {
+    id: 'pilot', name: 'Efim', title: 'Sky Pilot', role: 'ranged', color: '#ff8fc8', skin: '#ecb795',
+    look: { armor: '#ff94cb', cloth: '#fffaf4', accent: '#ff7cc0', hair: '#3a261f', visor: '#cfeaff' },
+    blurb: 'A pilot who brought the airport with him. Flies over walls, drops lost luggage, and calls a real plane.', tag: 'Flies over walls', bars: [4, 3, 3, 4],
+    base: { hp: 620, hpL: 83, mana: 340, manaL: 38, dmg: 54, dmgL: 3.9, atkCd: 0.92, range: 455, speed: 338, r: 30, projSpeed: 1250 },
+    build: ['phase', 'cascade', 'overmind', 'titan', 'virus', 'second'], gadget: 'overdrive',
+    passive: { name: 'Runway', icon: 'runway', desc: h => `After a long walk you run 12% faster, and your next attack deals ${16 + 6 * h.level} extra damage.` },
+    abilities: [
+      { name: 'Paper Plane', icon: 'paper', cd: 6.5, mana: 40, unlock: 1,
+        ai: { kind: 'line', range: 800, speed: 1050, radius: 24, boom: true },
+        desc: h => `Throw a paper plane. It explodes at the first enemy or at the end of its way, and deals ${spellDmg(h, 64, 13)} damage.`,
+        cast(h, ax, ay) {
+          const d = aimDir(h, ax, ay);
+          spawnLine({ src: h, x: h.x, y: h.y, dx: d.x, dy: d.y, speed: 1050, range: 800, radius: 24, dmg: spellDmg(h, 64, 13), boom: 125, style: 'paper', color: '#ff9fd2' });
+          sfxAt('paper', h);
+        } },
+      { name: 'Takeoff', icon: 'takeoff', cd: 16, mana: 60, unlock: 2,
+        ai: { kind: 'dash', range: 520, cc: true },
+        desc: h => `Fly over walls. Nothing can hit you in the air. Where you land, enemies take ${spellDmg(h, 50, 11)} damage and are slowed.`,
+        cast(h, ax, ay) {
+          const d = aimDir(h, ax, ay), len = clamp(d.len, 220, 520), dur = len / 950, dmg = spellDmg(h, 50, 11);
+          startDash(h, d.x, d.y, len, dur, () => {
+            blast({ src: h, x: h.x, y: h.y, r: 160, dmg, slow: 0.35, slowDur: 1.5 });
+            fxRing(h.x, h.y, 30, 160, 0.35, '#ffd0e8', 8); fxSmoke(h.x, h.y, 5, 90);
+            sfxAt('stomp', h);
+          });
+          addBuff(h, { id: 'flight', dur, immune: true });
+          fxRing(h.x, h.y, 20, 110, 0.35, '#ffd0e8', 6); fxSmoke(h.x, h.y, 4, 70);
+          sfxAt('takeoff', h);
+        } },
+      { name: 'Lost Luggage', icon: 'luggage', cd: 12, mana: 60, unlock: 3,
+        ai: { kind: 'aoeTarget', range: 690, radius: 170, delay: 0.7, cc: true },
+        desc: h => `After a short wait, suitcases fall on an area. Enemies take ${spellDmg(h, 68, 14)} damage and are stunned for 0.8 seconds.`,
+        cast(h, ax, ay) {
+          const p = clampAim(h, ax, ay, 690);
+          spawnAoe({ src: h, x: p.x, y: p.y, r: 170, delay: 0.7, dmg: spellDmg(h, 68, 14), stun: 0.8, color: '255,143,200', style: 'luggage' });
+          sfxAt('throw', h);
+        } },
+      { name: 'Low Pass', icon: 'plane', cd: 60, mana: 110, unlock: 6, ult: true,
+        ai: { kind: 'line', range: 1200, speed: 800, radius: 125, pierce: true, cc: true },
+        desc: h => `A big plane flies low over the street. It deals ${spellDmg(h, 175, 31)} damage and slows enemies. You and teammates under it get a shield (${spellDmg(h, 70, 16)}).`,
+        cast(h, ax, ay) {
+          const d = aimDir(h, ax, ay), back = 420;          // the plane comes from behind
+          spawnLine({ src: h, x: h.x - d.x * back, y: h.y - d.y * back, dx: d.x, dy: d.y, speed: 1500, range: back + 1200, radius: 125, dmg: spellDmg(h, 175, 31), pierce: true, slow: 0.45, slowDur: 1.6, gift: spellDmg(h, 70, 16), style: 'jet', color: '#ff7cc0' });
+          sfxAt('jet', h);
+        } },
+    ],
+  },
 };
 const HERO_IDS = Object.keys(HEROES);
 const KEYS = ['Q', 'W', 'E', 'R'];

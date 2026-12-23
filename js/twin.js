@@ -79,7 +79,7 @@ function updateTwin(u, dt) {
   u.walk += Math.min(30, Math.hypot(x - u.x, y - u.y)); u.x = x; u.y = y; u.moving = b.m; u.facing = b.a;
   if (u.dash) {
     const d = u.dash;
-    if (d.cut) for (const o of state.units.slice()) if (o.alive && o.team !== u.team && isSoft(o) && !d.hit.has(o) && dist(o, u) <= o.r + u.r + 22) { d.hit.add(o); fxSlash(u, o, true); applyHit({ src: u, dmg: d.cut }, o); }
+    if (d.cut) for (const o of state.units.slice()) if (o.alive && o.team !== u.team && isSoft(o) && !d.hit.has(o) && dist(o, u) <= o.r + u.r + 22) { d.hit.add(o); cutHit(u, o, d); }
     d.t -= dt;
     if (d.t <= 0) { u.dash = null; if (d.onEnd) d.onEnd(); }
   }

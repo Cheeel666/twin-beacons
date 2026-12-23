@@ -60,6 +60,14 @@ function hiss(dur, vol, freq, to, delay, o = {}) {
 const boomSound = k => { tone(120, 0.5 * k, 'sine', 0.75, 30, 0, { wet: 0.4 }); tone(70, 0.4 * k, 'square', 0.2, 28, 0, { lp: 400 }); hiss(0.5 * k, 0.5, 1800, 120, 0, { type: 'lowpass', wet: 0.6 }); };
 const NOTES = [62, 65, 67, 69, 72, 74, 77, 79, 81, 84, 86, 89, 91];      // D minor, the same key as the music
 const rankSound = n => [0, 3, 7, 12].slice(0, n + 1).forEach((q, i) => tone(hz(62 + n * 2 + q), 0.34, 'sawtooth', 0.13, null, i * 0.045, { lp: 3600, lpTo: 1200, wet: 0.6 }));
+// Bagpipes: long notes without a pause, and two low notes under them. An old Scottish melody: [note, length in eighths]
+const PIPE_TUNE = [[62, 2], [62, 1.5], [64, .5], [66, 1.5], [62, .5], [66, 1.5], [69, .5], [74, 2], [74, 1.5], [73, .5], [74, 1.5], [69, .5], [66, 1.5], [62, .5], [67, 2], [71, 1.5], [67, .5], [66, 2], [69, 1.5], [66, .5], [64, 1.5], [66, .5], [64, 1.5], [62, .5], [62, 3]];
+function pipe(note, at, dur, vol) {
+  const c = audio.ctx, t = c.currentTime + at, s = c.createOscillator(), f = c.createBiquadFilter(), g = out(vol, 0.3), v = vol * sfxGain;
+  s.type = 'sawtooth'; s.frequency.value = hz(note); f.type = 'bandpass'; f.frequency.value = Math.max(700, hz(note) * 2.2); f.Q.value = 0.8;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.03); g.gain.setValueAtTime(v, t + dur - 0.02); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.02);
+  s.connect(f); f.connect(g); s.start(t); s.stop(t + dur + 0.05);
+}
 const SFX = {
   shoot: () => { tone(880, 0.09, 'square', 0.12, 220, 0, { lp: 3000 }); hiss(0.05, 0.1, 4000); },
   bow: () => { tone(1300, 0.1, 'sawtooth', 0.1, 260, 0, { lp: 3800 }); hiss(0.07, 0.14, 5200, 1800); },
@@ -79,6 +87,10 @@ const SFX = {
   zap: () => { for (let i = 0; i < 4; i++) { tone(1800 - i * 260, 0.07, 'sawtooth', 0.12, 300, i * 0.045, { lp: 5200 }); hiss(0.05, 0.22, 5200 - i * 700, null, i * 0.045, { q: 2 }); } },
   ice: () => { [1760, 2349, 3136].forEach((f, i) => tone(f, 0.22, 'triangle', 0.1, f * 0.7, i * 0.03, { wet: 0.7 })); hiss(0.24, 0.26, 6000, 1500); },
   wave: () => { hiss(0.9, 0.5, 400, 1800, 0, { type: 'lowpass', attack: 0.1, wet: 0.6 }); tone(80, 0.8, 'sine', 0.4, 45); },
+  // Efim: a paper plane, a start from the street, and a jet that comes, passes and goes away
+  paper: () => { hiss(0.34, 0.22, 1400, 4600, 0, { q: 1.6, attack: 0.05 }); tone(740, 0.2, 'triangle', 0.08, 1180, 0, { wet: 0.4 }); },
+  takeoff: () => { hiss(0.6, 0.45, 300, 3600, 0, { type: 'lowpass', attack: 0.12, wet: 0.4 }); tone(120, 0.6, 'sawtooth', 0.16, 620, 0, { lp: 600, lpTo: 3000, attack: 0.1 }); },
+  jet: () => { hiss(0.5, 0.6, 300, 2600, 0, { type: 'lowpass', attack: 0.4, wet: 0.5 }); hiss(1.3, 0.75, 2600, 160, 0.42, { type: 'lowpass', attack: 0.05, wet: 0.7 }); tone(1500, 0.5, 'sawtooth', 0.07, 1750, 0, { lp: 3200, attack: 0.35 }); tone(1500, 1.1, 'sawtooth', 0.08, 640, 0.45, { lp: 3000, lpTo: 700, wet: 0.5 }); tone(58, 1.6, 'sine', 0.55, 34, 0.15, { attack: 0.3 }); },
   laser: () => { tone(60, 3.9, 'sawtooth', 0.24, 85, 0.35, { lp: 700, attack: 0.3, wet: 0.5 }); tone(1500, 0.45, 'sine', 0.16, 180); hiss(3.4, 0.17, 1700, 900, 0.5, { attack: 0.2 }); },
   build: () => { [500, 700, 950].forEach((f, i) => tone(f, 0.07, 'square', 0.1, null, i * 0.07, { lp: 2600 })); hiss(0.1, 0.2, 2500, null, 0.2); },
   boom: () => boomSound(0.7), boom2: () => { boomSound(1.5); hiss(1.5, 0.3, 500, 60, 0.1, { type: 'lowpass', wet: 0.9 }); }, stomp: () => { tone(90, 0.24, 'sine', 0.55, 32); hiss(0.14, 0.3, 600, 150, 0, { type: 'lowpass' }); },
@@ -106,6 +118,16 @@ const SFX = {
   mod: () => [294, 440, 587, 880, 1175].forEach((f, i) => tone(f, 0.32, 'sawtooth', 0.11, null, i * 0.05, { lp: 3800, wet: 0.7 })),
   offer: () => { tone(220, 0.7, 'sawtooth', 0.16, 440, 0, { lp: 500, lpTo: 3000, attack: 0.2, wet: 0.7 }); tone(880, 0.5, 'triangle', 0.1, 1760, 0.1, { wet: 0.8 }); },
   myKill: () => { boomSound(1.1); if (audio.duck) { const t = audio.ctx.currentTime; audio.duck.gain.cancelScheduledValues(t); audio.duck.gain.setValueAtTime(0.08, t); audio.duck.gain.linearRampToValueAtTime(1, t + 1.1); } [294, 440, 587, 880].forEach((f, i) => tone(f, 0.55, 'sawtooth', 0.15, null, 0.05 + i * 0.05, { lp: 4200, lpTo: 900, wet: 0.8 })); },
+  honk: () => { for (const d of [0, 0.17]) { tone(392, 0.15, 'square', 0.13, null, d, { lp: 2200 }); tone(494, 0.15, 'square', 0.13, null, d, { lp: 2200 }); } hiss(0.35, 0.26, 500, 1900, 0, { wet: 0.2 }); },
+  soda: () => { hiss(0.05, 0.4, 3200, 6000); hiss(0.5, 0.2, 7000, 4000, 0.06); tone(330, 0.14, 'triangle', 0.16, 660, 0.12); tone(440, 0.16, 'triangle', 0.16, 880, 0.24); },
+  splat: () => { hiss(0.2, 0.5, 900, 160, 0, { type: 'lowpass', wet: 0.2 }); tone(210, 0.16, 'sine', 0.45, 60); tone(700, 0.07, 'triangle', 0.1, 240, 0.03); },
+  bagpipes: () => {
+    const e = 0.165; let at = 0.15;
+    for (const [n, len] of PIPE_TUNE) { pipe(n + 12, at, len * e, 0.3); at += len * e; }
+    for (const n of [38, 50, 57]) pipe(n, 0, at + 0.1, 0.12);
+    const t = audio.ctx.currentTime, g = audio.music.gain; g.setTargetAtTime(settings.music * 0.06, t, 0.1); g.setTargetAtTime(settings.music * 0.55, t + at, 0.4);        // the music waits
+    tone(130, 0.7, 'sawtooth', 0.22, 92, 0.9, { lp: 700, attack: 0.12 }); tone(116, 0.8, 'sawtooth', 0.22, 80, 2.6, { lp: 650, attack: 0.12 });      // moo
+  },
   tick: () => tone(1320, 0.05, 'square', 0.09, null, 0, { lp: 4000 }),
   bell: () => { for (let i = 0; i < 9; i++) tone(i % 2 ? 1108 : 1396, 0.2, 'triangle', 0.17, null, i * 0.36, { wet: 0.5 }); },
   train: () => { hiss(1.5, 0.75, 260, 1500, 0, { type: 'lowpass', attack: 0.35, wet: 0.5 }); tone(52, 1.5, 'sawtooth', 0.42, 40, 0, { lp: 420, attack: 0.3 }); for (let i = 0; i < 7; i++) hiss(0.07, 0.35, 700, 200, 0.3 + i * 0.13, { type: 'lowpass' }); tone(466, 0.9, 'sawtooth', 0.12, 370, 0, { lp: 1600, attack: 0.05, wet: 0.7 }); tone(587, 0.9, 'sawtooth', 0.1, 466, 0, { lp: 1600, attack: 0.05, wet: 0.7 }); },

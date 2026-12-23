@@ -56,6 +56,7 @@ const ORDERS = {
     if (h.fire && !h.steer) { const t = fireTarget(h, 260); if (t) { h.attackTarget = t; h.autoTarget = false; } }
   },
   aim(h, x, y) { h.pointer = { x, y }; },                                        // for the laser, which follows the pointer
+  cheat(h) { cheatCode(h); },                                                    // a secret of one hero
   buy(h, id) {
     if (Object.hasOwn(ITEMS, id) && buyItem(h, id)) forPlayer(h, () => { sfx('buy'); toast(`You bought ${ITEMS[id].name}.`, 'good'); });
   },

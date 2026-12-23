@@ -66,7 +66,9 @@ function addFeed(winner, loser) {
    ===================================================================== */
 const BUFFS = {
   focus: ['Focus', 'buff'], iron: ['Shield', 'shield'], mist: ['Healing', 'heal'], wind: ['Healing', 'heal'], stim: ['Stim', 'stim'], cloak: ['Hidden', 'ghost'], ambush: ['Next hit +', 'blade'], surge: ['Next hit +', 'shard'], drone: ['Shield', 'shield'],
+  crunch: ['Crunch time', 'can'], star1: ['★', 'star'], star2: ['★★', 'star'], star3: ['★★★', 'star'], star4: ['★★★★', 'star'], star5: ['★★★★★', 'star'],
   overdrive: ['Overdrive', 'buff'], barrier: ['Shield', 'shield'], plates: ['Plates', 'shield'], 'p-haste': ['Turbo', 'boots'], 'p-power': ['Overclock', 'bolt'], 'p-shield': ['Aegis', 'shield'], rage: ['Damage chip', 'chip'], afterimage: ['Fast', 'boots'], restart: ['Restart', 'second'], shell: ['Trophy', 'shield'], hot: ['On fire', 'flame', 1],
+  runway: ['Next hit +', 'runway'], flight: ['Flying', 'takeoff'], airdrop: ['Shield', 'shield'],
   stun: ['Stunned', 'bolt', 1], slow: ['Slow', 'dash', 1], virus: ['Burning', 'virus', 1],
 };
 function showTip(node, html) {
@@ -517,6 +519,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyM') { setMuted(!audio.muted); toast(audio.muted ? 'Sound is off.' : 'Sound is on.'); return; }
   if (ui.paused || !p) return;
   if (ui.offer) { const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code]; if (n !== undefined) chooseMod(n); if (n !== undefined || !net.on) { if (e.code === 'Space') e.preventDefault(); return; } }
+  if (e.code === 'KeyI' && ui.lastKey === 'KeyV') order('cheat');
+  ui.lastKey = e.code;
   if (e.code === 'KeyP') { toggleShop(); e.preventDefault(); return; }
   if (slot !== undefined) {
     e.preventDefault(); ui.amove = false;
