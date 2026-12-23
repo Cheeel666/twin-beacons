@@ -1,6 +1,6 @@
 'use strict';
 /* =====================================================================
-   Play with friends: up to 3 people in one team against 3 bots.
+   Play with friends: up to 3 people (in 5v5 up to 5) in one team against bots.
 
    One browser is the host. It runs the real match. The other browsers are guests: they send
    orders ("go there", "use Q") and get back what they must draw, about 30 times per second.
@@ -9,8 +9,7 @@
    host to guest:  room, start, snap, stop, old, full, beat, bye
    guest to host:  hello, pick, order, beat, bye
    ===================================================================== */
-const NET_VERSION = 3;                // change it when the messages change, so different versions do not play together
-const MAX_GUESTS = 2;
+const NET_VERSION = 4;                // change it when the messages change, so different versions do not play together
 const SNAP_EVERY = 1 / 30;            // seconds between two pictures of the match
 const LOST_AFTER = 12000;             // ms without any message: the other side is gone
 const CONNECT_TIME = 32000, TRY_AGAIN = 2000, MAX_TRIES = 10, MEET_AGAIN = 2000, MAX_MEETS = 9;   // ms: when to give up, when to start one more try to reach the host, and one more try to reach the meeting server
@@ -25,7 +24,10 @@ const cleanNick = v => String(v || '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim()
 net.nick = cleanNick(store.get('nick', ''));
 const known = (table, id, other) => (typeof id === 'string' && Object.hasOwn(table, id) ? id : other);
 const round = (v, k = 10) => Math.round(v * k) / k;
-const forFriends = id => MODES[id].size === 3 || !!MODES[id].friends;              // 1v1 has no place for friends
+const forFriends = id => placesIn(id) > 1;                 // 1v1 has no place for friends
+const fitsRoom = id => forFriends(id) && placesIn(id) > net.guests.length;       // enough places for everybody who is here now?
+const roomFull = () => net.guests.length + 1 >= placesIn(sel.type);
+const MOST_PLACES = Math.max(...Object.keys(MODES).map(placesIn));
 
 /* =====================================================================
    Connection
@@ -86,8 +88,7 @@ function openRoom() {
     if (net.link) return;             // connected to the server again
     net.link = location.href.split('#')[0] + '#join=' + net.room;
     net.note = /^(localhost|127\.|\[::1\])/.test(location.hostname) || location.protocol === 'file:'
-      ? 'You run the game from your own computer, so this link works only here. Open the online version to play with friends.'
-      : 'Copy the link and send it to 1 or 2 friends. Bots take the free places.';
+      ? 'You run the game from your own computer, so this link works only here. Open the online version to play with friends.' : '';      // '': see refreshLobby
     peer.on('connection', conn => {
       conn.on('data', readable(m => fromGuest(conn, m)));
       conn.on('close', () => dropGuest(conn));
@@ -185,7 +186,7 @@ function fromGuest(conn, m) {
   if (g) g.lastAt = performance.now();
   if (m.k === 'hello' && !g) {
     if (m.v !== NET_VERSION) return send(conn, { k: 'old' });
-    if (net.guests.length >= MAX_GUESTS) return send(conn, { k: 'full' });
+    if (roomFull()) return send(conn, { k: 'full', more: placesIn(sel.type) < MOST_PLACES });
     const guest = { conn, h: null, lastAt: performance.now() };
     takePick(guest, m); net.guests.push(guest); sfx('click');
     if (playing) joinRunning(guest);
@@ -372,8 +373,8 @@ function fromHost(m) {
   net.lastAt = performance.now();
   if (m.k === 'snap') { if (net.on) { sight.queue.push(m); sight.lastT = m.t; measure(m.t); } }
   else if (m.k === 'room') {
-    net.seats = (Array.isArray(m.seats) ? m.seats : []).slice(0, 3).map(s => ({ nick: cleanNick(s.nick), hero: known(HEROES, s.hero, 'archer'), paint: known(PAINTS, s.paint, 'factory') }));
-    net.me = m.me === 2 ? 2 : 1;
+    net.seats = (Array.isArray(m.seats) ? m.seats : []).slice(0, MOST_PLACES).map(s => ({ nick: cleanNick(s.nick), hero: known(HEROES, s.hero, 'archer'), paint: known(PAINTS, s.paint, 'factory') }));
+    net.me = Number.isInteger(m.me) ? clamp(m.me, 1, MOST_PLACES - 1) : 1;
     if (!net.myDiff) { net.myDiff = sel.diff; net.myType = sel.type; }
     sel.diff = known(DIFFS, m.diff, 'normal'); sel.type = known(MODES, m.type, 'team');
     // The host has the last word about heroes, but do not undo a choice that is still on its way.
@@ -385,7 +386,7 @@ function fromHost(m) {
     try { startAsGuest(m); } catch (e) { console.error(e); closeRoom('The match could not start. Refresh the page and join again.'); }
   } else if (m.k === 'stop') { if (net.on) { net.note = 'The host stopped the match. Wait for a new one.'; toMenu(); } }
   else if (m.k === 'old') closeRoom('You and your friend have different versions of the game. Both of you: refresh the page and try again.');
-  else if (m.k === 'full') closeRoom('This room is full.');
+  else if (m.k === 'full') closeRoom(m.more ? 'This room is full. The host can choose 5v5 to get more places.' : 'This room is full.');
   else if (m.k === 'bye') closeRoom('Your friend closed the room.');
 }
 function sendOrder(kind, args) { send(net.conn, { k: 'order', o: [kind, ...args.map(a => (typeof a === 'number' ? round(a) : a))] }); }
@@ -562,24 +563,25 @@ function refreshLobby() {
     Object.assign(net.seats[net.me] || {}, { nick: pick.nick, hero: pick.hero, paint: pick.paint });
   }
   el.startScreen.classList.toggle('inRoom', !!net.role); el.matchPick.hidden = guest; el.lobby.hidden = !net.role && !net.problem;
-  el.lobbyNote.textContent = net.problem || net.note; el.invite.hidden = !host; el.inviteLink.value = net.link || 'Making your link…'; el.copyBtn.disabled = !net.link; el.seats.hidden = host && !net.link;
+  el.lobbyNote.textContent = net.problem || net.note || `Copy the link and send it to your friends. ${MODES[sel.type].label} has places for up to ${placesIn(sel.type) - 1} of them. Bots take the free places.`; el.invite.hidden = !host; el.inviteLink.value = net.link || 'Making your link…'; el.copyBtn.disabled = !net.link; el.seats.hidden = host && !net.link;
   el.nickInput.hidden = !net.role; el.leaveRoomBtn.textContent = net.role ? 'Leave room' : 'Close';
   // For the host, the same button that made the room now copies the link.
   el.friendsBtn.hidden = guest; el.friendsBtn.disabled = host && !net.link; el.friendsBtn.classList.toggle('hot', host && !!net.link && !net.copied);
   el.friendsBtn.textContent = host ? (net.link ? 'Copy invite link' : 'Making your invite link…') : net.problem && location.hash ? 'Try to join again' : 'Play with friends';
-  el.pauseCopy.hidden = !host || !net.link || net.guests.length >= MAX_GUESTS;                 // friends can also join a running match
+  el.pauseCopy.hidden = !host || !net.link || roomFull();                 // friends can also join a running match
   el.startBtn.disabled = el.againBtn.disabled = guest;
   el.startBtn.textContent = guest ? 'Waiting for the host' : 'Start battle'; el.againBtn.textContent = guest ? 'Waiting for the host' : 'Play again';
   const taken = net.role ? net.seats.filter((s, i) => i !== net.me).map(s => s.hero) : [];
   for (const b of el.heroPick.children) b.disabled = taken.includes(b.dataset.id);
   for (const b of el.diffPick.children) b.disabled = guest;
-  for (const b of el.sizePick.children) { b.disabled = host && !forFriends(b.dataset.id); b.title = b.disabled ? 'You cannot play this one with friends' : ''; }
-  if (host) el.sizeNote.textContent = sel.type === 'team' ? 'You and your friends against three enemy heroes.' : MODES[sel.type].note + (MODES[sel.type].night && career.nightTeam ? ` Your best with friends: wave ${career.nightTeam}.` : '');
-  el.seats.innerHTML = '';
-  if (net.seats.length) for (let i = 0; i < 1 + MAX_GUESTS; i++) {
+  for (const b of el.sizePick.children) { b.disabled = host && !fitsRoom(b.dataset.id); b.title = !b.disabled ? '' : forFriends(b.dataset.id) ? 'There are too many people in the room for this one' : 'You cannot play this one with friends'; }
+  if (host) el.sizeNote.textContent = (MODES[sel.type].crewNote || MODES[sel.type].note) + (MODES[sel.type].night && career.nightTeam ? ` Your best with friends: wave ${career.nightTeam}.` : '');
+  const places = Math.max(placesIn(sel.type), net.seats.length);
+  el.seats.innerHTML = ''; el.seats.classList.toggle('many', places > 3);          // five places: small, all in one row
+  if (net.seats.length) for (let i = 0; i < places; i++) {
     const s = net.seats[i];
     if (!s) { make('li', '', '<i></i><b>Free</b><span>Bot</span>', el.seats); continue; }
-    make('li', 'on', `<i>${faceOf(s.hero, Object.assign({}, HEROES[s.hero].look, PAINTS[s.paint].look))}</i><b>${s.nick || HEROES[s.hero].name}</b><span>${i === net.me ? 'You' : i === 0 ? 'Host' : 'Friend'}</span>`, el.seats);
+    make('li', i === net.me ? 'on me' : 'on', `<i>${faceOf(s.hero, Object.assign({}, HEROES[s.hero].look, PAINTS[s.paint].look))}</i><b>${s.nick || HEROES[s.hero].name}</b><span>${i === net.me ? 'You' : i === 0 ? 'Host' : 'Friend'}</span>`, el.seats);
   }
 }
 el.nickInput.value = net.nick;

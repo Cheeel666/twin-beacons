@@ -161,16 +161,17 @@ const DIFFS = {
   chrome: { label: 'Full Chrome', note: 'Almost perfect enemies with 35% more money. Good luck.', dodge: 0.95, think: 0.1, aimErr: 0.015, cast: 1, lastHit: 1, retreatAt: 0.32, aggro: 0.1, goldMul: 1.35, rep: 2.2 },
 };
 
-// Match types. size: heroes on each team.
-// xpShare: how much XP each hero gets when 1, 2 or 3 teammates stand near a dying drone.
+// Match types. size: heroes on each team. crew: the size with friends, if it is different. crewNote: the text for the host.
+// xpShare: how much XP each hero gets when 1, 2, 3 or more teammates stand near a dying drone.
 // goldShare: part of the drone money that teammates near the last hit also get.
 // gold, xp: everybody gets this many times more. cd: abilities need this part of their normal time.
 const MODES = {
   duel:  { label: '1v1', size: 1, note: 'You against one enemy hero.', buildingHp: 1.45, bossHp: 0.8, xpShare: [1], goldShare: 0 },
-  team:  { label: '3v3', size: 3, note: 'You and two bot teammates against three enemy heroes.', buildingHp: 3.8, bossHp: 1.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
+  team:  { label: '3v3', size: 3, note: 'You and two bot teammates against three enemy heroes.', crewNote: 'You and your friends against three enemy heroes.', buildingHp: 3.8, bossHp: 1.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
+  five:  { label: '5v5', size: 5, note: 'You and four bot teammates against five enemy heroes.', crewNote: 'You and up to four friends against five enemy heroes.', buildingHp: 9, bossHp: 2.4, xpShare: [1, 0.75, 0.6, 0.52, 0.46], goldShare: 0.3 },
   rush:  { label: 'Rush', size: 3, note: 'A fast 3v3. Start at level 3, abilities are ready much sooner, and you get twice as many mods.', buildingHp: 2.3, bossHp: 1.2, xpShare: [1, 0.8, 0.7], goldShare: 0.5,
     level: 3, startGold: 1000, gold: 1.6, xp: 1.5, cd: 0.62, modLevels: [3, 5, 7, 9, 11, 13, 15, 17], bossFirst: 120, darkFirst: 180 },
-  night: { label: 'Night Shift', size: 1, night: true, friends: true, note: 'Wave after wave of machines, alone or with friends. Protect your Beacon as long as you can.', buildingHp: 2.4, bossHp: 1, xpShare: [1, 0.75, 0.6], goldShare: 0.4,
+  night: { label: 'Night Shift', size: 1, night: true, crew: 3, note: 'Wave after wave of machines, alone or with friends. Protect your Beacon as long as you can.', buildingHp: 2.4, bossHp: 1, xpShare: [1, 0.75, 0.6], goldShare: 0.4,
     level: 2, startGold: 800, gold: 1, xp: 1, cd: 0.8, modLevels: [], darkFirst: 240 },
 };
 const MOD_LEVELS = [3, 7, 11, 15];
@@ -616,7 +617,7 @@ const ACHIEVEMENTS = {
   first:    { name: 'First Light', text: 'Win a match.' },
   clean:    { name: 'Clean Shift', text: 'Win without being defeated.' },
   hard:     { name: 'Chrome Breaker', text: 'Win on Hard or Full Chrome.' },
-  team:     { name: 'Good Crew', text: 'Win a 3v3 match.' },
+  team:     { name: 'Good Crew', text: 'Win a 3v3, 5v5 or Rush match.' },
   triple:   { name: 'Three in a Row', text: 'Defeat 3 enemy heroes within 30 seconds.' },
   warden:   { name: 'New Pet', text: 'Take down the Warden yourself or with your team.' },
   dark:     { name: 'Lights Out', text: 'Destroy a tower during a blackout.' },

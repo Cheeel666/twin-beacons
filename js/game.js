@@ -57,15 +57,17 @@ function refreshInvulnerable() {
   if (state.night) for (const s of structuresOf(DUSK)) s.invulnerable = true;   // the Night Shift is only about your own Beacon
 }
 
+const placesIn = type => MODES[type].crew || MODES[type].size;      // how many people can play this match type together
+
 // Each hero of a team has its own place at home, so teammates do not stand on each other.
 function homeSpot(team, slot) {
   const f = FOUNTAIN[team];
-  return { x: f.x, y: f.y + [0, -95, 95][slot] };
+  return { x: f.x, y: f.y + [0, -95, 95, -190, 190][slot] };
 }
 
 // The memory of a bot. In a team fight each bot walks on its own side of the road.
 function makeAi(cfg, slot) {
-  return { cfg, timer: rand(0, 0.3), retreat: false, fighting: false, laneOffset: state.size > 1 ? [0, -100, 100][slot] + rand(-20, 20) : rand(-70, 70), dodge: null, camp: null };
+  return { cfg, timer: rand(0, 0.3), retreat: false, fighting: false, laneOffset: state.size > 1 ? [0, -100, 100, -50, 50][slot] + rand(-20, 20) : rand(-70, 70), dodge: null, camp: null };
 }
 function makeHero(defId, team, aiCfg, slot = 0, opts = {}) {
   const def = HEROES[defId], f = homeSpot(team, slot);
@@ -556,7 +558,7 @@ function killUnit(u, src) {
   }
 }
 
-const MULTI = [, , 'Double kill', 'Triple kill'];
+const MULTI = [, , 'Double kill', 'Triple kill', 'Quadra kill', 'Penta kill'];
 const STREAKS = { 3: 'On fire', 5: 'Unstoppable', 7: 'City legend' };
 // Full reward if an enemy hero helped in the last 8 seconds. A small reward if a tower or drones did it alone.
 function rewardHeroKill(u, killer) {
@@ -585,7 +587,7 @@ function rewardHeroKill(u, killer) {
     if (state.train.hit.has(u) && state.time - u.trainAt < 3) for (const h of group) forPlayer(h, () => setFlag('gap'));
     const mine = winner.team === DAWN;
     const wiped = state.size > 1 && state.heroes.every(h => h.team !== u.team || !h.alive);
-    const title = !state.firstKill ? 'First strike' : wiped ? (mine ? 'Enemy team wiped out' : 'Your team is wiped out') : MULTI[Math.min(3, winner.multi)] || STREAKS[winner.streak] || (lost >= 3 ? 'Shutdown' : null);
+    const title = !state.firstKill ? 'First strike' : wiped ? (mine ? 'Enemy team wiped out' : 'Your team is wiped out') : MULTI[Math.min(5, winner.multi)] || STREAKS[winner.streak] || (lost >= 3 ? 'Shutdown' : null);
     state.firstKill = true;
     for (const p of people) forPlayer(p, () => {
       if (title) announce(title, `${winner === p ? 'You' : heroLabel(winner, true)} defeated ${u === p ? 'you' : heroLabel(u)}${winner === p ? ` · +${prize} credits` : ''}`, mine ? 'good' : 'bad');
@@ -1449,7 +1451,7 @@ function draftTeam(first, size, avoid) {
   return team;
 }
 function newMatch(mode, opts = {}) {
-  const type = MODES[opts.type] ? opts.type : 'team', rules = MODES[type], size = opts.crew ? 3 : rules.size;       // friends always play in a team of three
+  const type = MODES[opts.type] ? opts.type : 'team', rules = MODES[type], size = opts.crew ? placesIn(type) : rules.size;
   resetState();
   state.mode = mode; state.type = type; state.diff = opts.diff || 'normal'; state.size = size; state.rules = rules;
   if (rules.bossFirst) state.bossAt = rules.bossFirst;

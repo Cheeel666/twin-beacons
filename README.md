@@ -1,6 +1,6 @@
 # Twin Beacons
 
-A cyberpunk battle-arena game (MOBA) that you play in the browser. One road, two crews, one rainy neon city. Play alone, or in one team with one or two friends. Break the towers and destroy the enemy Beacon before yours goes dark.
+A cyberpunk battle-arena game (MOBA) that you play in the browser. One road, two crews, one rainy neon city. Play alone, or in one team with up to four friends. Break the towers and destroy the enemy Beacon before yours goes dark.
 
 **The special thing: you have a Twin.** Press Space, and a copy of you does your last 5 seconds again: the same steps, attacks and abilities. Press Space again, and you change places with it. It explodes where you stood. So you can attack from two sides, trick an enemy, or save yourself.
 
@@ -16,7 +16,7 @@ If the game runs slowly, open **Settings** and choose a lower graphics quality. 
 
 ## Play with friends
 
-You and one or two friends play in one team against three computer heroes.
+You and your friends play in one team against computer heroes. In **5v5** up to four friends can join you, in the other modes up to two.
 
 1. Click **Play with friends** in the menu. You are the host now.
 2. Click **Copy invite link** and send the link to your friends. The link needs a few seconds to appear. During a match you can find it in the menu (Esc). They open it and choose a hero.
@@ -26,7 +26,8 @@ Good to know:
 
 - The match runs in the host's browser. If the host closes the page, the match ends for everybody. Using another tab is fine.
 - If a friend leaves, a bot plays their hero. The friend can open the same link again and come back.
-- The host chooses **3v3**, **Rush** or **Night Shift**. Only 1v1 is for one player.
+- The host chooses **3v3**, **5v5**, **Rush** or **Night Shift**. Only 1v1 is for one player.
+- More than two friends? Choose **5v5** before they open the link. With 3v3, the room is full after two friends.
 - Everybody has their own Twin, mods and Flow.
 - The menu does not pause a match with friends. There is also no slow motion, and the match goes on while you choose a mod. The cards are small then, so you can still play.
 - Send a link from the online version of the game. A link from your own computer works only there.
@@ -96,6 +97,7 @@ Before a match you also choose one of five gadgets (for example a short jump or 
 
 - **1v1.** You against one enemy hero.
 - **3v3.** You and two computer teammates against three enemy heroes. A kill gives 220 credits, and helping with a kill gives 110.
+- **5v5.** You and four computer teammates against five enemy heroes. Big team fights on one road, about 8 minutes. The buildings and the Warden are much stronger than in 3v3.
 - **Rush.** A fast 3v3, about 6 minutes. You start at level 3, abilities are ready much sooner, and you get twice as many mods.
 - **Night Shift.** You alone, or a team of three, against wave after wave of machines. How long can your Beacon stand? A team meets twice as many machines, and they are stronger. The game saves your best wave, alone and with friends.
 - Enemy skill: Easy, Normal, Hard or Full Chrome. New to this kind of game? Start on Easy.
@@ -108,7 +110,7 @@ After each match you get a grade and reputation points. Reputation opens new pai
 - Use your abilities first, then press Space. The Twin uses them all again.
 - Low on health? Send your Twin away first, then change places with it.
 - Attack a tower only when your drones are near it. Each shot on you hurts more than the one before.
-- In 3v3, your teammates leave last hits to you when you are close.
+- In 3v3 and 5v5, your teammates leave last hits to you when you are close.
 
 ## How the code is organized
 

@@ -40,7 +40,7 @@ function aimed(h, p, err) {
 function goTo(h, x, y) { h.attackTarget = null; h.moveTarget = freeSpot(x, y, WALK_PAD); }
 function attack(h, t) { h.attackTarget = t; h.autoTarget = false; h.moveTarget = null; }
 
-/* ---------- teamwork (3v3) ---------- */
+/* ---------- teamwork (3v3 and 5v5) ---------- */
 const heroesNear = (team, pos, r) => state.heroes.filter(o => o.team === team && o.alive && dist(o, pos) < r);
 const foesNear = (h, pos, r) => state.heroes.filter(o => o.team !== h.team && o.alive && !o.hidden && dist(o, pos) < r);
 // The closest enemy hero that this team can see.
@@ -250,10 +250,11 @@ function wantsBoss(h) {
   const ready = mates.filter(o => o.hp > o.maxHp * 0.5 && !(o.ai && o.ai.retreat));
   if (people.length) {                                // help the player, but do not start it alone
     const started = b.angry && b.angry.team === h.team && people.some(p => p.alive && dist(p, b) < 800);
-    return started || (foes.length === 0 && ready.length >= 2 && h.level >= 7);
+    const few = state.size > 3 ? 1 : 0;                // in 5v5 the whole enemy team is almost never down
+    return started || (foes.length <= few && ready.length >= 2 + few && h.level >= 7);
   }
   const level = state.size === 1 ? 9 : 7;
-  if (h.level < level || ready.length < Math.min(2, state.size)) return false;
+  if (h.level < level || ready.length < Math.ceil(state.size / 2)) return false;
   if (b.angry && b.angry.team === h.team && b.hp < b.maxHp * 0.6) return true;
   return foes.length < mates.length || (ready.length === state.size && state.time - b.born > 25 && foesNear(h, b, 1100).length < ready.length && state.size > 1);
 }
@@ -273,11 +274,11 @@ function aiThink(h) {
 
   // 1. Go home when hurt (earlier if several enemies are near), or when there is a lot of money to spend.
   // Teammates do not go shopping at the same time, so somebody always holds the road.
-  const mateAway = state.heroes.some(o => o !== h && o.team === h.team && (!o.alive || (o.ai && o.ai.retreat)));
+  const mateAway = state.heroes.filter(o => o !== h && o.team === h.team && (!o.alive || (o.ai && o.ai.retreat))).length >= (state.size > 3 ? 2 : 1);
   const wantsShop = aiWantsShop(h, mateAway);
   if (ai.retreat) {
     if (hpPct > 0.9 && manaPct > 0.5 && !(wantsShop && !atHome)) ai.retreat = false;
-  } else if (hpPct < cfg.retreatAt + 0.09 * Math.max(0, foesNear(h, h, 900).length - 1) || (wantsShop && !ai.fighting && !atHome && !isBlackout())) {
+  } else if (hpPct < cfg.retreatAt + 0.09 * clamp(foesNear(h, h, 900).length - 1, 0, 2) || (wantsShop && !ai.fighting && !atHome && !isBlackout())) {
     ai.retreat = true;
   }
   if (ai.retreat) {

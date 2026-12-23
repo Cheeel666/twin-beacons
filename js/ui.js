@@ -118,9 +118,9 @@ function buildHud() {
   UPGRADE_ORDER.forEach(id => tile(id, el.shopUpgrades)); PART_ORDER.forEach(id => tile(id, el.shopParts));
   showItem(p.def.build[0]);
   for (const [node, team] of [[el.pipsDawn, DAWN], [el.pipsDusk, DUSK]]) node.innerHTML = team === DAWN ? '<i class="big"></i><i></i><i></i>' : '<i></i><i></i><i class="big"></i>';
-  // hero pictures at the top (3v3)
+  // hero pictures at the top (3v3 and 5v5)
   const team = state.size > 1;
-  el.roster.hidden = !team; el.roster.innerHTML = ''; chipEls = [];
+  el.roster.hidden = !team; el.roster.classList.toggle('many', state.size > 3); el.roster.innerHTML = ''; chipEls = [];
   if (team) {
     const sides = [DAWN, DUSK].map(t => make('div', t === DAWN ? 'dawn' : 'dusk', '', el.roster));
     for (const h of state.heroes) {
@@ -308,7 +308,7 @@ const gradeOf = h => {
 function scoreTable(end) {
   const p = state.player, best = end ? state.heroes.reduce((a, b) => (gradeOf(b).s > gradeOf(a).s ? b : a)) : null;
   const row = h => `<tr class="${h.team === DAWN ? 'dawn' : 'dusk'}${h === p ? ' me' : ''}${h.alive || end ? '' : ' dead'}"><td class="hero"><i>${faceOf(h.def.id, h.look)}</i><span><b>${h === p ? 'You' : nameOf(h)}</b><small>${h === best ? 'Best player' : `Level ${h.level}`}</small></span></td><td>${h.kills} / ${h.deaths} / ${h.assists}</td><td>${h.lastHits}</td><td>${num(h.sum.hero)}</td><td>${num(h.sum.build)}</td><td>${num(h.sum.heal)}</td><td>${num(h.sum.earned)}</td><td class="its">${h.items.map(i => `<i title="${ITEMS[i].name}" class="${ITEMS[i].from ? 'up' : ''}">${svg(i)}</i>`).join('')}</td></tr>`;
-  return `<table class="score2"><thead><tr><th>Hero</th><th>Kills / Deaths / Assists</th><th>Last hits</th><th>Hero damage</th><th>Building damage</th><th>Healing</th><th>Credits</th><th>Items</th></tr></thead>${[DAWN, DUSK].map(t => `<tbody>${state.heroes.filter(h => h.team === t).map(row).join('')}</tbody>`).join('')}</table>`;
+  return `<table class="score2${state.size > 3 ? ' many' : ''}"><thead><tr><th>Hero</th><th>Kills / Deaths / Assists</th><th>Last hits</th><th>Hero damage</th><th>Building damage</th><th>Healing</th><th>Credits</th><th>Items</th></tr></thead>${[DAWN, DUSK].map(t => `<tbody>${state.heroes.filter(h => h.team === t).map(row).join('')}</tbody>`).join('')}</table>`;
 }
 
 /* =====================================================================
@@ -327,7 +327,7 @@ function radio(box, ids, html, current, choose, cls) {
   box.current = current;
 }
 function buildMenu() {
-  radio(el.sizePick, Object.keys(MODES), id => MODES[id].label, () => sel.type, id => { if (!net.role || forFriends(id)) sel.type = id; });
+  radio(el.sizePick, Object.keys(MODES), id => MODES[id].label, () => sel.type, id => { if (!net.role || fitsRoom(id)) sel.type = id; });
   radio(el.diffPick, Object.keys(DIFFS), id => DIFFS[id].label, () => sel.diff, id => { sel.diff = id; });
   radio(el.gadgetPick, GADGET_IDS, id => svg(GADGETS[id].icon) + `<span class="sr">${GADGETS[id].name}</span>`, myGadget, id => { sel.gadgets[sel.hero] = id; });
   radio(el.paintPick, Object.keys(PAINTS), id => `<span class="sr">${PAINTS[id].name}</span><i></i><i></i><i></i>`, myPaint, id => { if (PAINTS[id].level <= career.level) sel.paints[sel.hero] = id; else ui.lockedPaint = id; });
