@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twin Beacons</title>
-<meta name="claude:search" content="Twin Beacons is a small battle-arena game (MOBA) played in the browser with a mouse and keyboard. You pick one of three heroes, fight in one lane with soldiers and towers against a computer hero, buy items, and try to destroy the enemy Beacon. It has a top-down view of a dark green valley with a gold team and a violet team.">
+<meta name="claude:search" content="Twin Beacons is a small battle-arena game (MOBA) played in the browser with a mouse and keyboard. You pick one of three heroes, fight in one lane with soldiers and towers, alone against a computer hero or in a 3v3 match with two computer teammates, buy items, and try to destroy the enemy Beacon. It has a top-down view of a dark green valley with a gold team and a violet team.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Grenze+Gotisch:wght@600;800&display=swap" rel="stylesheet">
@@ -70,7 +70,29 @@ kbd {
 }
 .mini:hover { background: rgba(255, 255, 255, 0.14); }
 
+/* Hero markers under the score (3v3 only): health, or seconds until the hero comes back. */
+.roster { display: flex; justify-content: space-between; gap: 22px; padding: 0 14px 7px; }
+.roster > div { display: flex; gap: 6px; }
+.chip { width: 28px; }
+.chip b {
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  border: 2px solid var(--dusk); background: var(--face); color: #fff;
+  font-size: 14px; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000;
+}
+.chip.dawn b { border-color: var(--dawn); }
+.chip.me b { box-shadow: 0 0 0 2px #fff; }
+.chip.dead b { background: #1a2321; color: var(--muted); }
+.chip i { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: rgba(0, 0, 0, 0.6); overflow: hidden; }
+.chip i::after { content: ''; display: block; height: 100%; background: var(--danger); transform: scaleX(var(--life, 1)); transform-origin: left; }
+.chip.dawn i::after { background: var(--hp); }
+
 /* ---------- HUD: messages ---------- */
+#feed { position: fixed; top: 90px; left: 12px; z-index: 5; display: grid; gap: 4px; justify-items: start; pointer-events: none; }
+#feed p { margin: 0; padding: 3px 10px; border-radius: 6px; background: rgba(8, 14, 13, 0.8); font-size: 14px; font-weight: 600; color: var(--muted); }
+#feed .dawn { color: var(--dawn); }
+#feed .dusk { color: #c3aeff; }
+#hud.team #toast { top: 104px; }
+#hud.team #deathBanner { top: 156px; }
 #toast {
   position: fixed; top: 92px; left: 50%; transform: translateX(-50%); z-index: 6;
   width: max-content; max-width: min(620px, calc(100% - 32px)); padding: 8px 16px; border-radius: 8px;
@@ -205,6 +227,8 @@ kbd {
 .pill { padding: 6px 16px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); font-weight: 600; }
 .pill:hover { background: rgba(255, 255, 255, 0.1); }
 .pill[aria-checked="true"] { border-color: var(--dusk); background: rgba(169, 139, 255, 0.2); }
+.pickRow { display: flex; flex-wrap: wrap; column-gap: 34px; }
+.menu .pickNote { margin: 8px 0 0; font-size: 14px; }
 .primary {
   margin-top: 20px; padding: 12px 30px; border-radius: 10px; border: 0;
   background: var(--dawn); color: #2a1a02; font-size: 19px; font-weight: 700;
@@ -216,9 +240,22 @@ kbd {
 #endScreen { display: flex; flex-direction: column; justify-content: center; }
 #endScreen h1.lose { background: linear-gradient(100deg, var(--dusk), #ddd2ff); -webkit-background-clip: text; background-clip: text; }
 .stats { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 4px 26px; margin: 8px 0 0; font-size: 17px; }
+.teams { margin-top: 16px; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; }
+.teams th { padding: 4px 12px; font-size: 13px; font-weight: 600; color: var(--muted); text-align: right; }
+.teams td { padding: 4px 12px; text-align: right; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.teams th:first-child, .teams td:first-child { padding-left: 0; text-align: left; font-weight: 700; }
+.teams .dawn td:first-child { color: var(--dawn); }
+.teams .dusk td:first-child { color: #c3aeff; }
+.teams .split td { border-top: 2px solid var(--line); }
+.teams .me td { background: rgba(255, 181, 71, 0.1); }
 .stats dt { color: var(--muted); }
 .stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 
+/* In a narrow window the gold and shop bar moves to a second row, so 3v3 messages start below it. */
+@media (max-width: 880px) {
+  #hud.team #toast { top: 156px; }
+  #hud.team #deathBanner, #feed { top: 206px; }
+}
 @media (max-width: 720px) {
   #minimap { width: 180px; height: 48px; }
   .score { padding: 4px 10px; gap: 8px; }
@@ -237,10 +274,13 @@ kbd {
 <div id="hud" hidden>
   <div class="topbar">
     <canvas id="minimap" aria-hidden="true"></canvas>
-    <div class="score plate" title="Hero kills, time, and buildings that still stand">
-      <span class="side dawn"><span class="pips" id="pipsDawn"></span><b id="killsDawn">0</b></span>
-      <span class="clock" id="clock">0:00</span>
-      <span class="side dusk"><b id="killsDusk">0</b><span class="pips" id="pipsDusk"></span></span>
+    <div class="plate scorePlate">
+      <div class="score" title="Hero kills, time, and buildings that still stand">
+        <span class="side dawn"><span class="pips" id="pipsDawn"></span><b id="killsDawn">0</b></span>
+        <span class="clock" id="clock">0:00</span>
+        <span class="side dusk"><b id="killsDusk">0</b><span class="pips" id="pipsDusk"></span></span>
+      </div>
+      <div class="roster" id="roster" hidden></div>
     </div>
     <div class="wallet plate">
       <span class="gold" title="Your gold"><i class="coin"></i><b id="gold">0</b></span>
@@ -250,6 +290,7 @@ kbd {
     </div>
   </div>
 
+  <div id="feed" aria-hidden="true"></div>
   <div id="toast" role="status"></div>
   <div id="deathBanner" hidden><strong>You fell</strong><span id="deathText"></span></div>
 
@@ -290,15 +331,24 @@ kbd {
 </div>
 
 <section id="startScreen" class="menu">
-  <p class="eyebrow">One lane · one enemy hero · 10 to 15 minutes</p>
+  <p class="eyebrow">One lane · 1v1 or 3v3 · 10 to 15 minutes</p>
   <h1>Twin Beacons</h1>
   <p class="lede">Two teams, two glowing Beacons. Follow your soldiers down the road, break the towers, and destroy the enemy Beacon before yours falls.</p>
 
   <h2>Your hero</h2>
   <div class="heroPick" id="heroPick" role="radiogroup" aria-label="Your hero"></div>
 
-  <h2>Enemy skill</h2>
-  <div class="diffPick" id="diffPick" role="radiogroup" aria-label="Enemy skill"></div>
+  <div class="pickRow">
+    <div>
+      <h2>Match size</h2>
+      <div class="diffPick" id="sizePick" role="radiogroup" aria-label="Match size"></div>
+    </div>
+    <div>
+      <h2>Enemy skill</h2>
+      <div class="diffPick" id="diffPick" role="radiogroup" aria-label="Enemy skill"></div>
+    </div>
+  </div>
+  <p class="small pickNote" id="sizeNote"></p>
 
   <button id="startBtn" class="primary" type="button">Start battle</button>
 
@@ -317,6 +367,7 @@ kbd {
   <h1 id="endTitle">Victory</h1>
   <p class="lede" id="endLede"></p>
   <dl class="stats" id="endStats"></dl>
+  <table class="teams" id="endTeams" hidden></table>
   <div><button id="againBtn" class="primary" type="button">Play again</button></div>
 </section>
 
@@ -406,6 +457,17 @@ const DIFFS = {
   normal: { label: 'Normal', think: 0.25, aimErr: 0.12, cast: 0.8, lastHit: 0.7,  retreatAt: 0.27, aggro: 0,     goldMul: 1 },
   hard:   { label: 'Hard',   think: 0.14, aimErr: 0.04, cast: 1,   lastHit: 0.95, retreatAt: 0.30, aggro: 0.07,  goldMul: 1.15 },
 };
+
+// Match sizes. The key is the number of heroes on each team.
+// buildingHp: more heroes hit harder, so buildings need more health.
+// xpShare: how much XP each hero gets when 1, 2 or 3 teammates stand near a dying soldier.
+// goldShare: part of the soldier gold that teammates near the last hit also get.
+const SIZES = {
+  1: { label: '1v1', note: 'You against one enemy hero.', buildingHp: 1, xpShare: [1], goldShare: 0 },
+  3: { label: '3v3', note: 'You and two bot teammates against three enemy heroes. All bots have the same skill.', buildingHp: 2.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
+};
+const SHARE_RANGE = 1100;   // teammates this close to a dying soldier share its rewards
+const HELP_TIME = 8;        // seconds: damage newer than this counts as help with a kill
 
 const xpNeed = level => 90 + 55 * (level - 1);
 const spellDmg = (h, base, perLevel) => Math.round((base + perLevel * h.level) * (1 + h.spellPower));
@@ -553,12 +615,12 @@ function resetState() {
   Object.assign(state, {
     time: 0, units: [], heroes: [], projectiles: [], aoes: [], fx: [], texts: [],
     struct: [null, null], player: null, waveTimer: 3, waveNo: 0,
-    mode: 'demo', over: false, winner: null, shake: 0, matchId: ++matchCounter,
+    size: 1, rules: SIZES[1], mode: 'demo', over: false, winner: null, shake: 0, matchId: ++matchCounter,
   });
 }
 const cam = { x: MID_X, y: LANE_MID_Y };
 const view = { cw: 1, ch: 1, scale: 1, w: 1600, h: 900 };
-const ui = { paused: false, hover: null, marker: null, previewRange: 0, selHero: 'archer', selDiff: 'normal' };
+const ui = { paused: false, hover: null, marker: null, previewRange: 0, selHero: 'archer', selDiff: 'normal', selSize: 1 };
 
 function baseUnit(kind, team, x, y, r) {
   return {
@@ -574,6 +636,7 @@ function makeStructure(kind, team, pos, slot) {
   if (kind === 'tower') Object.assign(s, { maxHp: slot === 'outer' ? 1800 : 2200, dmg: 105, range: 580, atkCd: 1.0 });
   else Object.assign(s, { maxHp: 3400, dmg: 75, range: 520, atkCd: 1.1 });
   Object.assign(s, { slot, projSpeed: 950, ramp: 0 });
+  s.maxHp = Math.round(s.maxHp * state.rules.buildingHp);
   s.hp = s.maxHp;
   return s;
 }
@@ -586,13 +649,20 @@ function refreshInvulnerable() {
   }
 }
 
-function makeHero(defId, team, aiCfg) {
-  const def = HEROES[defId], f = FOUNTAIN[team];
+// Each hero of a team has its own place at home, so teammates do not stand on each other.
+function homeSpot(team, slot) {
+  const f = FOUNTAIN[team];
+  return { x: f.x, y: f.y + [0, -95, 95][slot] };
+}
+
+function makeHero(defId, team, aiCfg, slot = 0) {
+  const def = HEROES[defId], f = homeSpot(team, slot);
   const h = baseUnit('hero', team, f.x, f.y, def.base.r);
   Object.assign(h, {
-    def, level: 1, xp: 0, gold: START_GOLD, items: [], cds: [0, 0, 0, 0], mana: 0, maxMana: 1,
+    def, slot, level: 1, xp: 0, gold: START_GOLD, items: [], cds: [0, 0, 0, 0], mana: 0, maxMana: 1,
     moveTarget: null, attackTarget: null, autoTarget: false, hold: false, dash: null, recall: null,
-    respawn: 0, kills: 0, deaths: 0, lastHits: 0, lastHitHeroAt: -99,
+    respawn: 0, kills: 0, deaths: 0, assists: 0, lastHits: 0, lastHitHeroAt: -99,
+    hitBy: new Map(),   // enemy hero -> time of their last damage to this hero
     ai: aiCfg ? { cfg: aiCfg, timer: rand(0, 0.3), retreat: false, fighting: false, laneOffset: rand(-70, 70) } : null,
   });
   recomputeStats(h);
@@ -697,7 +767,7 @@ function dealDamage(src, tgt, amount, type) {
   tgt.lastDamagedAt = state.time;
   if (tgt.kind === 'hero') {
     if (tgt.recall) cancelRecall(tgt);
-    if (src && src.kind === 'hero') { src.lastHitHeroAt = state.time; tgt.lastHeroDamageAt = state.time; }
+    if (src && src.kind === 'hero') { src.lastHitHeroAt = state.time; tgt.lastHeroDamageAt = state.time; tgt.hitBy.set(src, state.time); }
   }
   if (src && src.kind === 'hero' && type === 'attack' && src.leech > 0 && src.alive) heal(src, dmg * src.leech, false);
   const p = state.player;
@@ -718,23 +788,21 @@ function killUnit(u, src) {
       const g = Math.round(u.gold * goldMul(killer));
       killer.gold += g; killer.lastHits++;
       if (killer === state.player) { addText(u.x, u.y - 34, '+' + g + ' gold', '#ffd75e', 22); sfx('coin'); }
+      for (const h of state.heroes) {
+        if (h === killer || h.team !== killer.team || !h.alive || dist(h, u) >= SHARE_RANGE) continue;
+        const part = Math.round(u.gold * state.rules.goldShare * goldMul(h));
+        h.gold += part;
+        if (h === state.player) addText(u.x, u.y - 34, '+' + part, '#d9bd62', 17);
+      }
     }
-    for (const h of state.heroes) if (h.team !== u.team && h.alive && dist(h, u) < 1100) grantXp(h, u.xp);
+    const near = state.heroes.filter(h => h.team !== u.team && h.alive && dist(h, u) < SHARE_RANGE);
+    for (const h of near) grantXp(h, u.xp * state.rules.xpShare[near.length - 1]);
   } else if (u.kind === 'hero') {
     u.deaths++;
     u.respawn = 5 + 1.8 * u.level;
     u.attackTarget = null; u.moveTarget = null; u.dash = null; u.recall = null;
     fxRing(u.x, u.y, 20, 160, 0.6, TEAM[u.team].light, 6);
-    const foe = state.heroes.find(h => h.team !== u.team);
-    if (foe) {
-      // Full reward if the enemy hero helped in the last 8 seconds. A small reward if a tower or soldiers did it alone.
-      const full = killer === foe || state.time - u.lastHeroDamageAt < 8;
-      foe.gold += Math.round((full ? 220 : 90) * goldMul(foe));
-      grantXp(foe, full ? 90 + 25 * u.level : 40 + 10 * u.level);
-      if (full) foe.kills++;
-    }
-    if (u === state.player) { if (killer) toast(`${killer.def.name} defeated you.`, 'bad'); sfx('lose'); }
-    else if (state.player) { toast(`You defeated ${u.def.name}! +220 gold`, 'good'); sfx('win'); }
+    rewardHeroKill(u, killer);
   } else if (u.kind === 'tower') {
     for (const h of state.heroes) if (h.team !== u.team) { h.gold += 180; grantXp(h, 120); }
     state.shake = 0.5;
@@ -746,6 +814,40 @@ function killUnit(u, src) {
     fxRing(u.x, u.y, 60, 600, 1.2, TEAM[u.team].light, 12);
     endMatch(1 - u.team);
   }
+}
+
+// Full reward if an enemy hero helped in the last 8 seconds. A small reward if a tower or soldiers did it alone.
+function rewardHeroKill(u, killer) {
+  const helpers = [...u.hitBy].filter(([, at]) => state.time - at < HELP_TIME).sort((a, b) => b[1] - a[1]).map(([h]) => h);
+  const winner = killer || helpers[0] || null;
+  const p = state.player;
+  u.hitBy.clear();
+  if (winner) {
+    const group = [winner, ...helpers.filter(h => h !== winner)];
+    const xp = (90 + 25 * u.level) * state.rules.xpShare[group.length - 1];
+    group.forEach((h, i) => {
+      h.gold += Math.round((i === 0 ? 220 : 110) * goldMul(h));
+      if (i === 0) h.kills++; else h.assists++;
+      grantXp(h, xp);
+    });
+    if (group.includes(p)) toast(winner === p ? `You defeated ${heroLabel(u)}! +220 gold` : `You helped to defeat ${heroLabel(u)}! +110 gold`, 'good');
+  } else {
+    for (const h of state.heroes) {
+      if (h.team === u.team) continue;
+      h.gold += Math.round(90 / state.size * goldMul(h));
+      grantXp(h, (40 + 10 * u.level) / state.size);
+    }
+    if (p && u.team !== p.team) toast(`${heroLabel(u, true)} was defeated.`, 'good');
+  }
+  if (u === p) { toast(killer ? `${heroLabel(killer, true)} defeated you.` : 'You were defeated.', 'bad'); sfx('lose'); }
+  else if (p && u.team !== p.team) sfx('win');
+  addFeed(winner, u);
+}
+// In 3v3 both teams have the same three heroes, so messages must say which one it is.
+function heroLabel(h, start) {
+  if (state.size === 1) return h.def.name;
+  const side = h.team === DAWN ? 'your' : 'enemy';
+  return `${start ? side[0].toUpperCase() + side.slice(1) : side} ${h.def.name}`;
 }
 
 function grantXp(h, amount) {
@@ -897,7 +999,7 @@ function fountainBurn(u, dt) {
 }
 
 function respawnHero(h) {
-  const f = FOUNTAIN[h.team];
+  const f = homeSpot(h.team, h.slot);
   h.alive = true; h.x = f.x; h.y = f.y; h.px = f.x; h.py = f.y;
   h.hp = h.maxHp; h.mana = h.maxMana; h.buffs.length = 0;
   h.attackTarget = null; h.moveTarget = null; h.hold = false;
@@ -939,7 +1041,7 @@ function updateHero(h, dt) {
     else {
       h.recall.t += dt;
       if (h.recall.t >= h.recall.dur) {
-        const f = FOUNTAIN[h.team];
+        const f = homeSpot(h.team, h.slot);
         fxRing(h.x, h.y, 80, 10, 0.4, TEAM[h.team].light, 5);
         h.x = f.x; h.y = f.y; h.recall = null;
         fxRing(h.x, h.y, 10, 90, 0.4, TEAM[h.team].light, 5);
@@ -1001,8 +1103,9 @@ function updateTower(s, dt) {
   let tgt = s.target;
   if (tgt && (!tgt.alive || dist(s, tgt) > s.range + tgt.r)) tgt = null;
   // A hero who hurts our hero near the tower becomes the first target.
-  const attacker = state.heroes.find(h => h.team !== s.team && h.alive && state.time - h.lastHitHeroAt < 2 && dist(s, h) <= s.range + h.r);
-  if (attacker) tgt = attacker;
+  // With several attackers, stay on the current one, or take the closest.
+  const attackers = state.heroes.filter(h => h.team !== s.team && h.alive && state.time - h.lastHitHeroAt < 2 && dist(s, h) <= s.range + h.r);
+  if (attackers.length && !attackers.includes(tgt)) tgt = attackers.reduce((a, b) => (dist(s, b) < dist(s, a) ? b : a));
   if (!tgt) {
     let bd = Infinity, heroPick = null, hd = Infinity;
     for (const u of state.units) {
@@ -1166,6 +1269,45 @@ function aimed(h, p, err) {
   return { x: h.x + Math.cos(a) * d, y: h.y + Math.sin(a) * d };
 }
 
+/* ---------- teamwork (3v3) ---------- */
+const heroesNear = (team, pos, r) => state.heroes.filter(o => o.team === team && o.alive && dist(o, pos) < r);
+function nearestFoe(h) {
+  let best = null;
+  for (const o of state.heroes) if (o.alive && o.team !== h.team && (!best || dist(h, o) < dist(h, best))) best = o;
+  return best;
+}
+// Which enemy hero to fight: close, hurt, and already under attack by a teammate is best.
+function pickFoe(h) {
+  let best = null, bs = Infinity;
+  for (const o of state.heroes) {
+    if (!o.alive || o.team === h.team) continue;
+    let s = dist(h, o);
+    if (s < 1000) {
+      s -= (1 - o.hp / o.maxHp) * 450;
+      if (state.time - o.lastHeroDamageAt < 2) s -= 150;
+      if (o === h.attackTarget) s -= 120;
+      if (!safeToAttack(h, o)) s += 500;
+    }
+    if (s < bs) { bs = s; best = o; }
+  }
+  return best;
+}
+// How much the other heroes near a fight help (plus) or hurt (minus). It is 0 in 1v1.
+function teamEdge(h, foe) {
+  let e = 0;
+  for (const o of state.heroes) {
+    if (o === h || o === foe || !o.alive || dist(o, foe) > 900) continue;
+    if (o.team === h.team && o.ai && o.ai.retreat) continue;
+    e += (o.team === h.team ? 1 : -1) * (0.1 + 0.2 * o.hp / o.maxHp);
+  }
+  return e;
+}
+// The player gets the first chance to make the last hit.
+function playerWants(h, c) {
+  const p = state.player;
+  return !!p && p !== h && p.alive && p.team === h.team && (p.attackTarget === c || inRange(p, c, 40));
+}
+
 function aiShop(h) {
   while (h.items.length < 6) {
     const id = h.def.build[h.items.length];
@@ -1248,8 +1390,8 @@ function aiUpdate(h, dt) {
 
 function aiThink(h) {
   const ai = h.ai, cfg = ai.cfg, dir = h.team === DAWN ? 1 : -1;
-  const foe = state.heroes.find(o => o.team !== h.team);
-  const foeUp = !!(foe && foe.alive);
+  const foe = pickFoe(h), close = nearestFoe(h);   // the enemy to fight, and the closest enemy
+  const foeUp = !!foe;
   const dFoe = foeUp ? dist(h, foe) : Infinity;
   const hpPct = h.hp / h.maxHp, manaPct = h.mana / h.maxMana;
   const home = FOUNTAIN[h.team];
@@ -1257,22 +1399,25 @@ function aiThink(h) {
   if (atHome) aiShop(h);
   aiSelfCare(h, hpPct);
 
-  // 1. Go home when hurt, or when there is a lot of gold to spend.
-  const wantsShop = h.items.length < 6 && h.gold >= 1100;
+  // 1. Go home when hurt (earlier if several enemies are near), or when there is a lot of gold to spend.
+  // Teammates do not go shopping at the same time, so somebody always holds the road.
+  const mateAway = state.heroes.some(o => o !== h && o.team === h.team && (!o.alive || (o.ai && o.ai.retreat)));
+  const wantsShop = h.items.length < 6 && h.gold >= (mateAway ? 1700 : 1100);
   if (ai.retreat) {
     if (hpPct > 0.9 && manaPct > 0.5 && !wantsShop) ai.retreat = false;
-  } else if (hpPct < cfg.retreatAt || (wantsShop && !ai.fighting)) {
+  } else if (hpPct < cfg.retreatAt + 0.09 * Math.max(0, heroesNear(1 - h.team, h, 900).length - 1) || (wantsShop && !ai.fighting)) {
     ai.retreat = true;
   }
   if (ai.retreat) {
     ai.fighting = false;
     h.attackTarget = null;
     if (atHome) { h.moveTarget = null; return; }
-    const threatened = dFoe < 900 || state.time - h.lastDamagedAt < 2.5;
+    const dClose = close ? dist(h, close) : Infinity;
+    const threatened = dClose < 900 || state.time - h.lastDamagedAt < 2.5;
     if (!threatened) { h.moveTarget = null; if (!h.recall) startRecall(h); return; }
     if (h.recall) cancelRecall(h);
     h.moveTarget = { x: home.x, y: home.y };
-    aiEscape(h, foe, dFoe, home);
+    aiEscape(h, close, dClose, home);
     return;
   }
 
@@ -1287,15 +1432,28 @@ function aiThink(h) {
     return;
   }
 
+  // Fewer friends than enemies here? Go back to our tower and wait for teammates.
+  if (state.size > 1 && close && dist(h, close) < 900) {
+    const tower = structuresOf(h.team).find(s => s.alive);
+    if (heroesNear(1 - h.team, h, 950).length > heroesNear(h.team, h, 950).length && dist(h, tower) > 380 && (h.x - tower.x) * dir > 0) {
+      ai.fighting = false;
+      h.attackTarget = null;
+      h.moveTarget = { x: tower.x - dir * 60, y: laneY(tower.x) + ai.laneOffset };
+      aiCastAtHero(h, close, dist(h, close), false);
+      return;
+    }
+  }
+
   // 3. Fight the enemy hero?
   let fight = false;
   if (foeUp && dFoe < 1000 && safeToAttack(h, foe)) {
-    const edge = hpPct - foe.hp / foe.maxHp + (h.level - foe.level) * 0.07 + cfg.aggro
+    const team = teamEdge(h, foe);
+    const edge = hpPct - foe.hp / foe.maxHp + (h.level - foe.level) * 0.07 + cfg.aggro + team
       + (creepsNear(h.team, h, 600) - creepsNear(1 - h.team, h, 600)) * 0.03;
     let ready = 0;
     h.def.abilities.forEach((ab, i) => { if (canCast(h, i) && (ab.ai.kind === 'line' || ab.ai.kind === 'aoeTarget' || ab.ai.kind === 'aoeSelf')) ready++; });
     const killable = foe.hp < h.dmg * 3 + (40 + 18 * h.level) * ready;
-    fight = edge > 0.08 || killable || (ai.fighting && edge > -0.12);
+    fight = edge > 0.08 || (killable && team > -0.4) || (ai.fighting && edge > -0.12);
     // Near our own tower the tower helps, so be braver.
     if (structuresOf(h.team).some(s => s.alive && dist(s, foe) < s.range) && edge > -0.3) fight = true;
   }
@@ -1314,7 +1472,8 @@ function aiThink(h) {
     const d = dist(h, c);
     if (d > h.range + 450 || !safeToAttack(h, c)) continue;
     let s = -d * 0.002 - c.hp / c.maxHp;
-    if (c.hp <= h.dmg * 1.05 && Math.random() < cfg.lastHit) s += 3;
+    if (playerWants(h, c)) s -= 1;
+    else if (c.hp <= h.dmg * 1.05 && Math.random() < cfg.lastHit) s += 3;
     if (c === h.attackTarget) s += 0.25;
     if (s > bs) { bs = s; best = c; }
   }
@@ -1369,6 +1528,7 @@ function update(dt) {
     if (u.alive) updateBuffs(u, dt);
   }
   for (const u of state.units.slice()) {
+    if (state.over) break;   // a Beacon fell in this step, so nobody has anything left to do
     if (u.kind === 'hero') updateHero(u, dt);
     else if (!u.alive) continue;
     else if (u.kind === 'creep') updateCreep(u, dt);
@@ -1602,6 +1762,11 @@ function drawHero(h) {
   if (!h.alive) return;
   const t = TEAM[h.team], r = h.r, f = h.facing;
   ctx.save(); ctx.translate(h.x, h.y);
+  // In 3v3 both teams have the same heroes, so a disc in the team color shows who is who.
+  if (state.size > 1) {
+    ctx.fillStyle = `rgba(${t.rgb},.5)`; circle(0, 0, r + 11); ctx.fill();
+    ctx.strokeStyle = h === state.player ? '#fff' : t.main; ctx.lineWidth = 2.5; circle(0, 0, r + 11); ctx.stroke();
+  }
   // marks on the ground under the hero
   if (h.buffs.some(b => b.slow)) { ctx.strokeStyle = 'rgba(120,200,255,.7)'; ctx.lineWidth = 4; circle(0, r * 0.4, r * 1.05); ctx.stroke(); }
   if (h.buffs.some(b => b.atkSpeed)) { ctx.fillStyle = 'rgba(255,140,60,.28)'; circle(0, 0, r * 1.5); ctx.fill(); }
@@ -1800,9 +1965,10 @@ function drawMinimap() {
     if (u.kind === 'beacon') { mctx.beginPath(); mctx.arc(u.x * kx, u.y * ky, size / 2 + dpr, 0, TAU); mctx.fill(); }
     else mctx.fillRect(u.x * kx - size / 2, u.y * ky - size / 2, size, size);
   }
-  for (const u of state.heroes) {
+  for (const u of state.heroes.slice().reverse()) {   // the player is first in the list, so draw it last
     if (!u.alive) continue;
-    mctx.fillStyle = '#fff'; mctx.beginPath(); mctx.arc(u.x * kx, u.y * ky, 5 * dpr, 0, TAU); mctx.fill();
+    const me = u === state.player && state.size > 1;
+    mctx.fillStyle = '#fff'; mctx.beginPath(); mctx.arc(u.x * kx, u.y * ky, (me ? 6.4 : state.size > 1 ? 4.4 : 5) * dpr, 0, TAU); mctx.fill();
     mctx.fillStyle = TEAM[u.team].main; mctx.beginPath(); mctx.arc(u.x * kx, u.y * ky, 3.6 * dpr, 0, TAU); mctx.fill();
   }
   mctx.strokeStyle = 'rgba(255,255,255,.7)'; mctx.lineWidth = dpr;
@@ -1850,8 +2016,8 @@ const svg = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const el = {};
 ['hud', 'gold', 'clock', 'killsDawn', 'killsDusk', 'pipsDawn', 'pipsDusk', 'level', 'heroName', 'heroStats', 'hpFill', 'hpText',
  'manaFill', 'manaText', 'xpFill', 'abilities', 'items', 'toast', 'deathBanner', 'deathText', 'tooltip', 'shop', 'shopNote',
- 'shopList', 'help', 'pause', 'portrait', 'startScreen', 'endScreen', 'muteBtn'].forEach(id => { el[id] = $(id); });
-let abilityEls = [], slotEls = [], shopBtns = {}, cache = {};
+ 'shopList', 'help', 'pause', 'portrait', 'startScreen', 'endScreen', 'muteBtn', 'roster', 'feed'].forEach(id => { el[id] = $(id); });
+let abilityEls = [], slotEls = [], chipEls = [], shopBtns = {}, cache = {};
 function set(key, value, apply) { if (cache[key] !== value) { cache[key] = value; apply(value); } }
 
 let toastTimer = 0;
@@ -1861,6 +2027,42 @@ function toast(msg, kind) {
   el.toast.className = 'show' + (kind ? ' ' + kind : '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.toast.className = ''; }, 3200);
+}
+
+// Short list of the last defeats (3v3 only). In 1v1 the messages in the middle are enough.
+function addFeed(winner, loser) {
+  if (state.mode !== 'play' || state.size === 1) return;
+  const row = document.createElement('p');
+  const name = (h, start) => {
+    const n = document.createElement('span');
+    n.className = h.team === DAWN ? 'dawn' : 'dusk';
+    n.textContent = h === state.player ? (start ? 'You' : 'you') : heroLabel(h, start);
+    return n;
+  };
+  if (winner) row.append(name(winner, true), ' defeated ', name(loser, false));
+  else row.append(name(loser, true), loser === state.player ? ' were defeated' : ' was defeated');
+  el.feed.appendChild(row);
+  while (el.feed.children.length > 4) el.feed.firstChild.remove();
+  setTimeout(() => row.remove(), 7000);
+}
+
+function buildRoster() {
+  const team = state.size > 1;
+  el.hud.classList.toggle('team', team);
+  el.roster.hidden = !team;
+  el.roster.innerHTML = ''; el.feed.innerHTML = '';
+  chipEls = [];
+  if (!team) return;
+  const sides = [DAWN, DUSK].map(() => el.roster.appendChild(document.createElement('div')));
+  for (const h of state.heroes) {
+    const c = document.createElement('span');
+    c.className = 'chip ' + (h.team === DAWN ? 'dawn' : 'dusk') + (h === state.player ? ' me' : '');
+    c.title = h === state.player ? `You (${h.def.name})` : heroLabel(h, true);
+    c.style.setProperty('--face', h.def.color);
+    c.innerHTML = '<b></b><i></i>';
+    sides[h.team].appendChild(c);
+    chipEls.push({ h, root: c, face: c.firstChild });
+  }
 }
 
 function showTip(node, html) {
@@ -1911,6 +2113,7 @@ function buildHud() {
   }
   el.portrait.style.background = `radial-gradient(circle at 40% 35%, ${p.def.skin} 0 22%, ${p.def.color} 24%)`;
   el.heroName.textContent = p.def.name;
+  buildRoster();
   for (const [node, team] of [[el.pipsDawn, DAWN], [el.pipsDusk, DUSK]]) {
     node.innerHTML = '<i class="pip"></i><i class="pip"></i><i class="pip big"></i>';
     if (team === DUSK) node.style.flexDirection = 'row-reverse';
@@ -1919,8 +2122,8 @@ function buildHud() {
 
 function smartAim(h, ab) {
   const range = (ab.ai.range || ab.ai.radius || 400) + 100;
-  const foe = state.heroes.find(o => o.team !== h.team && o.alive && dist(h, o) < range);
-  if (foe) return foe;
+  const foe = nearestFoe(h);
+  if (foe && dist(h, foe) < range) return foe;
   const c = nearestEnemy(h, range);
   if (c) return c;
   return { x: h.x + Math.cos(h.facing) * 300, y: h.y + Math.sin(h.facing) * 300 };
@@ -1931,11 +2134,11 @@ function fmtTime(t) { const s = Math.floor(t); return Math.floor(s / 60) + ':' +
 function updateHud() {
   const p = state.player;
   if (!p) return;
-  const foe = state.heroes[1];
+  const teamKills = team => state.heroes.reduce((n, h) => n + (h.team === team ? h.kills : 0), 0);
   set('gold', Math.floor(p.gold), v => { el.gold.textContent = v; });
   set('clock', fmtTime(state.time), v => { el.clock.textContent = v; });
-  set('kd', p.kills, v => { el.killsDawn.textContent = v; });
-  set('ke', foe.kills, v => { el.killsDusk.textContent = v; });
+  set('kd', teamKills(DAWN), v => { el.killsDawn.textContent = v; });
+  set('ke', teamKills(DUSK), v => { el.killsDusk.textContent = v; });
   set('lvl', p.level, v => { el.level.textContent = v; });
   set('hpw', Math.round(p.hp / p.maxHp * 200), v => { el.hpFill.style.transform = `scaleX(${v / 200})`; });
   set('hpt', `${Math.ceil(p.hp)} / ${Math.round(p.maxHp)}`, v => { el.hpText.textContent = v; });
@@ -1954,6 +2157,11 @@ function updateHud() {
   [state.struct[DAWN], state.struct[DUSK]].forEach((s, team) => {
     const pips = (team === DAWN ? el.pipsDawn : el.pipsDusk).children;
     [s.outer, s.inner, s.beacon].forEach((b, j) => set('pip' + team + j, b.alive, v => pips[j].classList.toggle('on', v)));
+  });
+  chipEls.forEach(({ h, root, face }, i) => {
+    set('ca' + i, h.alive, v => root.classList.toggle('dead', !v));
+    set('ct' + i, h.alive ? h.def.name[0] : String(Math.ceil(h.respawn)), v => { face.textContent = v; });
+    set('cl' + i, Math.round(h.hp / h.maxHp * 24), v => root.style.setProperty('--life', v / 24));
   });
   set('dead', !p.alive, v => { el.deathBanner.hidden = !v; });
   if (!p.alive) set('deadT', Math.ceil(p.respawn), v => { el.deathText.textContent = `You return in ${v} s. You can shop while you wait (P).`; });
@@ -2139,9 +2347,19 @@ el.muteBtn.addEventListener('click', () => { setMuted(!audio.muted); canvas.focu
 /* =====================================================================
    Match flow
    ===================================================================== */
-function newMatch(mode, heroId, diffId) {
+// Makes a full team. In 3v3 each team has one of each hero, and the first one is firstId.
+function makeTeam(team, firstId, firstCfg, mateCfg) {
+  const ids = [firstId, ...HERO_IDS.filter(id => id !== firstId)].slice(0, state.size);
+  return ids.map((id, i) => {
+    const h = makeHero(id, team, i === 0 ? firstCfg : mateCfg, i);
+    if (h.ai && state.size > 1) h.ai.laneOffset = [0, -100, 100][i] + rand(-20, 20);
+    return h;
+  });
+}
+
+function newMatch(mode, heroId, diffId, size = 1) {
   resetState();
-  state.mode = mode;
+  state.mode = mode; state.size = size; state.rules = SIZES[size];
   for (const team of [DAWN, DUSK]) {
     const L = structureLayout(team);
     state.struct[team] = {
@@ -2153,11 +2371,12 @@ function newMatch(mode, heroId, diffId) {
   }
   if (mode === 'play') {
     const foeId = pick(HERO_IDS.filter(id => id !== heroId));
-    state.player = makeHero(heroId, DAWN, null);
-    state.heroes = [state.player, makeHero(foeId, DUSK, DIFFS[diffId])];
+    const foeCfg = DIFFS[diffId], mateCfg = Object.assign({}, foeCfg, { goldMul: 1 });
+    state.heroes = [...makeTeam(DAWN, heroId, null, mateCfg), ...makeTeam(DUSK, foeId, foeCfg, foeCfg)];
+    state.player = state.heroes[0];
   } else {
     const a = pick(HERO_IDS), b = pick(HERO_IDS.filter(id => id !== a));
-    state.heroes = [makeHero(a, DAWN, DIFFS.normal), makeHero(b, DUSK, DIFFS.normal)];
+    state.heroes = [...makeTeam(DAWN, a, DIFFS.normal, DIFFS.normal), ...makeTeam(DUSK, b, DIFFS.normal, DIFFS.normal)];
   }
   state.units.push(...state.heroes);
   refreshInvulnerable();
@@ -2176,16 +2395,21 @@ function startDemo() {
 function startPlay() {
   initAudio();
   if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
-  newMatch('play', ui.selHero, ui.selDiff);
-  try { localStorage.setItem('twinBeacons.pick', ui.selHero + ':' + ui.selDiff); } catch (e) { /* ignore */ }
+  newMatch('play', ui.selHero, ui.selDiff, ui.selSize);
+  try { localStorage.setItem('twinBeacons.pick', [ui.selHero, ui.selDiff, ui.selSize].join(':')); } catch (e) { /* ignore */ }
   buildHud();
   el.startScreen.hidden = true; el.endScreen.hidden = true; el.hud.hidden = false;
   toggleShop(false); toggleHelp(false); el.pause.hidden = true; el.deathBanner.hidden = true;
   resize();
   cam.x = state.player.x; cam.y = state.player.y;
   canvas.focus();
-  const foe = state.heroes[1];
-  toast(`You fight ${foe.def.name}, ${foe.def.title}. You have ${START_GOLD} gold: press P to buy an item.`);
+  if (state.size > 1) {
+    const mates = state.heroes.filter(h => h.team === DAWN && h !== state.player).map(h => h.def.name);
+    toast(`${mates.join(' and ')} fight next to you. You have ${START_GOLD} gold: press P to buy an item.`);
+  } else {
+    const foe = state.heroes[1];
+    toast(`You fight ${foe.def.name}, ${foe.def.title}. You have ${START_GOLD} gold: press P to buy an item.`);
+  }
   setTimeout(() => { if (state.mode === 'play' && state.time < 12) toast('Your soldiers are coming. Follow them to the middle of the road.'); }, 5200);
 }
 
@@ -2199,16 +2423,24 @@ function endMatch(winner) {
     if (state.matchId !== id) return;
     el.hud.hidden = true;
     el.endScreen.hidden = false;
-    $('endEyebrow').textContent = `${p.def.name}, ${p.def.title} · ${DIFFS[ui.selDiff].label} enemy`;
+    $('endEyebrow').textContent = `${p.def.name}, ${p.def.title} · ${DIFFS[ui.selDiff].label} ${state.size > 1 ? 'enemies · 3v3' : 'enemy'}`;
     const title = $('endTitle');
     title.textContent = won ? 'Victory' : 'Defeat';
     title.classList.toggle('lose', !won);
     $('endLede').textContent = won ? 'The enemy Beacon is dark. Dawn holds the valley.' : 'Your Beacon went dark. Try a different hero or an easier enemy.';
-    const foe = state.heroes[1];
-    $('endStats').innerHTML = [
+    const team = state.size > 1, foe = state.heroes[1];
+    $('endTeams').hidden = !team;
+    if (team) {
+      $('endTeams').innerHTML = '<tr><th>Hero</th><th>Kills</th><th>Deaths</th><th>Assists</th><th>Last hits</th><th>Level</th></tr>' + state.heroes.map((h, i) => {
+        const cls = [h.team === DAWN ? 'dawn' : 'dusk', h === p ? 'me' : '', i === state.size ? 'split' : ''].join(' ');
+        const cells = [h === p ? `You (${h.def.name})` : h.def.name, h.kills, h.deaths, h.assists, h.lastHits, h.level];
+        return `<tr class="${cls}">${cells.map(v => `<td>${v}</td>`).join('')}</tr>`;
+      }).join('');
+    }
+    $('endStats').innerHTML = (team ? [['Time', fmtTime(state.time)]] : [
       ['Time', fmtTime(state.time)], ['Your kills', p.kills], ['Your deaths', p.deaths],
       ['Last hits on soldiers', p.lastHits], ['Your level', p.level], [`${foe.def.name}'s level`, foe.level],
-    ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+    ]).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
     $('againBtn').focus();
   }, 1900);
 }
@@ -2218,11 +2450,14 @@ function buildMenu() {
     const saved = (localStorage.getItem('twinBeacons.pick') || '').split(':');
     if (HEROES[saved[0]]) ui.selHero = saved[0];
     if (DIFFS[saved[1]]) ui.selDiff = saved[1];
+    if (SIZES[saved[2]]) ui.selSize = Number(saved[2]);
   } catch (e) { /* ignore */ }
-  const heroPick = $('heroPick'), diffPick = $('diffPick');
+  const heroPick = $('heroPick'), diffPick = $('diffPick'), sizePick = $('sizePick');
   const refresh = () => {
     for (const b of heroPick.children) b.setAttribute('aria-checked', String(b.dataset.id === ui.selHero));
     for (const b of diffPick.children) b.setAttribute('aria-checked', String(b.dataset.id === ui.selDiff));
+    for (const b of sizePick.children) b.setAttribute('aria-checked', String(Number(b.dataset.id) === ui.selSize));
+    $('sizeNote').textContent = SIZES[ui.selSize].note;
   };
   for (const id of HERO_IDS) {
     const d = HEROES[id], b = document.createElement('button');
@@ -2231,13 +2466,17 @@ function buildMenu() {
     b.addEventListener('click', () => { ui.selHero = id; refresh(); });
     heroPick.appendChild(b);
   }
-  for (const id of Object.keys(DIFFS)) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'pill'; b.dataset.id = id; b.setAttribute('role', 'radio');
-    b.textContent = DIFFS[id].label;
-    b.addEventListener('click', () => { ui.selDiff = id; refresh(); });
-    diffPick.appendChild(b);
-  }
+  const addPills = (box, list, choose) => {
+    for (const id of Object.keys(list)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pill'; b.dataset.id = id; b.setAttribute('role', 'radio');
+      b.textContent = list[id].label;
+      b.addEventListener('click', () => { choose(id); refresh(); });
+      box.appendChild(b);
+    }
+  };
+  addPills(sizePick, SIZES, id => { ui.selSize = Number(id); });
+  addPills(diffPick, DIFFS, id => { ui.selDiff = id; });
   refresh();
   $('startBtn').addEventListener('click', startPlay);
   $('againBtn').addEventListener('click', () => {
@@ -2277,7 +2516,7 @@ startDemo();
 requestAnimationFrame(frame);
 
 // Small hook for testing in the browser console.
-window.twinBeacons = { state, update, newMatch, HEROES, DIFFS };
+window.twinBeacons = { state, update, newMatch, HEROES, DIFFS, SIZES };
 })();
 </script>
 </body>
