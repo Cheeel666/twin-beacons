@@ -32,9 +32,10 @@ Good to know:
 - The menu does not pause a match with friends. There is also no slow motion, and the match goes on while you choose a mod. The cards are small then, so you can still play.
 - Send a link from the online version of the game. A link from your own computer works only there.
 - The browsers connect directly to each other, so players can technically see each other's internet (IP) address. Play with people you know.
-- Some networks (offices, schools, some mobile networks and VPNs) block direct connections. Then try another network, or turn off the VPN.
+- Some networks (offices, schools, some mobile networks and VPNs) block direct connections. Then the game takes a second way: the messages go through a free public message server. The game answers a little later then, but it works. The menu tells you when this happens.
+- Your button says **Connecting…** until your friend can see you. After that it says **Waiting for the host**. The host sees a note when somebody opens the link, also when the connection does not work.
 
-The free [PeerJS](https://peerjs.com) server helps the browsers find each other, and Google and Cloudflare servers tell them their own internet address. The match itself does not go through these servers.
+The free [PeerJS](https://peerjs.com) server helps the browsers find each other, and Google and Cloudflare servers tell them their own internet address. The match itself does not go through these servers. The second way uses the public servers of [HiveMQ](https://www.hivemq.com/mqtt/public-mqtt-broker/) and [shiftr.io](https://www.shiftr.io/try). Everybody can listen there, so these messages are encrypted with a key that comes from the invite link.
 
 ## Controls
 
@@ -134,6 +135,7 @@ Plain JavaScript and no build step. The only library is [PeerJS](https://github.
 | `js/juice.js` | Extra effects: the Twin's look, the train, wet streets, roof screens, storm light |
 | `js/portraits.js` | Hero portraits and icons |
 | `js/ui.js` | Menu, shop, score table, keyboard and mouse |
+| `js/relay.js` | The second way to a friend, when a direct connection is blocked |
 | `js/net.js` | Playing with friends: room, connection, sending the match |
 | `js/main.js` | Starting and ending a match, the main loop |
 | `css/style.css` | The look of the menus and panels |
