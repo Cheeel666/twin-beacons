@@ -2,9 +2,11 @@
 
 A small battle-arena game (MOBA) that you play in the browser. One road, two teams, and one computer hero against you. Break the towers and destroy the enemy Beacon before yours falls.
 
+**[Play it here](https://temasarkisov.github.io/twin-beacons/)**
+
 This is an early version (MVP).
 
-## How to run it
+## How to run it on your computer
 
 Download the project and open `index.html` in a browser. There is nothing to install or build.
 
