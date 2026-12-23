@@ -600,7 +600,7 @@ function drawMinimap() {
     else if (u.kind === 'tower') { m.fillStyle = c; m.fillRect(u.x * kx - 3 * D, Y(u.y) - 3 * D, 6 * D, 6 * D); }
     else dot(u.x, u.y, u.type === 'warden' ? 4.5 : 1.5, c);
   }
-  for (const u of state.heroes.slice().reverse()) {   // the player is first in the list, so draw it last
+  for (const u of state.heroes.slice().sort((a, b) => (a === state.player) - (b === state.player))) {   // draw the player last, on top of the others
     if (!u.alive || (u.hidden && u.team === DUSK && state.player)) continue;
     const me = u === state.player;
     dot(u.x, u.y, me ? 6 : 5, me ? '#fff' : '#05060d'); dot(u.x, u.y, me ? 4 : 3.8, TEAM[u.team].main);

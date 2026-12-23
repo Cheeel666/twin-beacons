@@ -90,7 +90,8 @@
 
 <div id="pause" class="cover" hidden>
   <div class="box">
-    <h2>Paused</h2>
+    <h2 id="pauseTitle">Paused</h2>
+    <p class="small" id="pauseNote" hidden></p>
     <button id="resumeBtn" class="primary" type="button">Continue</button>
     <button id="pauseSettings" class="btn wide" type="button">Settings</button>
     <button id="leaveBtn" class="btn wide danger" type="button">Leave match</button>
@@ -109,7 +110,14 @@
   </header>
   <div class="menuMain">
     <div class="setup">
-      <h2>Match</h2><div class="pills" id="sizePick" role="radiogroup" aria-label="Match size"></div><p class="small" id="sizeNote"></p>
+      <div id="matchPick"><h2>Match</h2><div class="pills" id="sizePick" role="radiogroup" aria-label="Match size"></div><p class="small" id="sizeNote"></p></div>
+      <div id="lobby" hidden>
+        <h2>Play with friends</h2>
+        <div class="invite" id="invite"><input id="inviteLink" type="text" readonly aria-label="Invite link"><button id="copyBtn" class="btn" type="button">Copy link</button></div>
+        <p class="small" id="lobbyNote" role="status"></p>
+        <ol class="seats" id="seats"></ol>
+        <div class="invite"><input id="nickInput" type="text" maxlength="12" autocomplete="off" placeholder="Your name" aria-label="Your name"><button id="leaveRoomBtn" class="btn" type="button">Leave room</button></div>
+      </div>
       <h2>Enemy skill</h2><div class="pills" id="diffPick" role="radiogroup" aria-label="Enemy skill"></div><p class="small" id="diffNote"></p>
       <h2>Gadget <kbd>D</kbd></h2><div class="pills icons" id="gadgetPick" role="radiogroup" aria-label="Gadget"></div><p class="small" id="gadgetNote"></p>
       <h2>Paint job</h2><div class="pills swatches" id="paintPick" role="radiogroup" aria-label="Paint job"></div><p class="small" id="paintNote"></p>
@@ -119,7 +127,7 @@
   </div>
   <footer class="menuBottom">
     <div class="heroStrip" id="heroPick" role="radiogroup" aria-label="Your hero"></div>
-    <button id="startBtn" class="primary big" type="button">Start battle</button>
+    <div class="startCol"><button id="friendsBtn" class="btn wide" type="button">Play with friends</button><button id="startBtn" class="primary big" type="button">Start battle</button></div>
   </footer>
 </section>
 
@@ -142,12 +150,14 @@
 <script src="js/data.js"></script>
 <script src="js/game.js"></script>
 <script src="js/bots.js"></script>
+<script src="js/orders.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/post.js"></script>
 <script src="js/world.js"></script>
 <script src="js/units.js"></script>
 <script src="js/portraits.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/net.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

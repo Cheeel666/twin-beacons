@@ -75,10 +75,9 @@ function teamEdge(h, foe) {
   }
   return e;
 }
-// The player gets the first chance to make the last hit.
+// Real players get the first chance to make the last hit.
 function playerWants(h, c) {
-  const p = state.player;
-  return !!p && p !== h && p.alive && p.team === h.team && (p.attackTarget === c || inRange(p, c, 40));
+  return state.heroes.some(p => isPerson(p) && p !== h && p.alive && p.team === h.team && (p.attackTarget === c || inRange(p, c, 40)));
 }
 
 function aiShop(h) {
@@ -246,10 +245,10 @@ function aiDodge(h) {
 function wantsBoss(h) {
   const b = state.boss;
   if (!b || h.hp < h.maxHp * 0.55) return false;
-  const p = state.player, mates = state.heroes.filter(o => o.team === h.team && o.alive), foes = state.heroes.filter(o => o.team !== h.team && o.alive);
+  const people = state.heroes.filter(o => isPerson(o) && o.team === h.team), mates = state.heroes.filter(o => o.team === h.team && o.alive), foes = state.heroes.filter(o => o.team !== h.team && o.alive);
   const ready = mates.filter(o => o.hp > o.maxHp * 0.5 && !(o.ai && o.ai.retreat));
-  if (p && p.team === h.team) {                       // help the player, but do not start it alone
-    const started = p.alive && dist(p, b) < 800 && b.angry && b.angry.team === h.team;
+  if (people.length) {                                // help the player, but do not start it alone
+    const started = b.angry && b.angry.team === h.team && people.some(p => p.alive && dist(p, b) < 800);
     return started || (foes.length === 0 && ready.length >= 2 && h.level >= 7);
   }
   const level = state.size === 1 ? 9 : 7;
@@ -379,7 +378,7 @@ function aiThink(h) {
     const busy = o => o !== h && o.team === h.team && o.alive && o.ai && o.ai.camp;
     let c = ai.camp && ai.camp.units.some(u => u.alive) ? ai.camp : null;
     if (!c && !state.heroes.some(busy)) {
-      c = state.camps.filter(k => k.team === h.team && k.units.some(u => u.alive) && dist(h, k) < 1100 && !(state.player && state.player.team === h.team && dist(state.player, k) < 700))
+      c = state.camps.filter(k => k.team === h.team && k.units.some(u => u.alive) && dist(h, k) < 1100 && !state.heroes.some(p => isPerson(p) && p.team === h.team && dist(p, k) < 700))
         .sort((a, b) => dist(h, a) - dist(h, b))[0] || null;
     }
     ai.camp = c;

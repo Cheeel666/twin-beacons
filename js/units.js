@@ -448,7 +448,7 @@ function drawBars(u) {
     ctx.fillStyle = 'rgba(4,5,14,.85)'; ctx.fillRect(x - 2, y + 12, w + 4, 6); ctx.fillStyle = '#7f8cff'; ctx.fillRect(x, y + 13, w * clamp(u.mana / u.maxMana, 0, 1), 3.5);
     shape([x - 25, y - 3, x - 3, y - 3, x - 3, y + 18, x - 19, y + 18, x - 25, y + 12], '#070913', TEAM[u.team].main, 2);
     ctx.fillStyle = '#fff'; ctx.font = `700 15px ${FONT}`; ctx.fillText(String(u.level), x - 14, y + 13);
-    ctx.font = `600 15px ${FONT}`; const name = u === p ? 'You' : u.def.name; ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(name, u.x + 1, y - 7); ctx.fillStyle = u === p ? '#fff' : TEAM[u.team].light; ctx.fillText(name, u.x, y - 8);
+    ctx.font = `600 15px ${FONT}`; const name = u === p ? 'You' : nameOf(u); ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(name, u.x + 1, y - 7); ctx.fillStyle = u === p ? '#fff' : TEAM[u.team].light; ctx.fillText(name, u.x, y - 8);
   } else if (u.kind === 'creep' || u.kind === 'neutral' || u.kind === 'turret') {
     if (u.kind === 'neutral' && !u.angry && u.hp >= u.maxHp) return;
     // Yellow bar: the player can finish this drone with one attack.

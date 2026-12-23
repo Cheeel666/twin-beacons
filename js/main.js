@@ -14,15 +14,16 @@ function startDemo() {
 let flow = 0;         // changes when a new screen starts, so old timers know they are too late
 const later = (sec, fn) => { const id = flow; setTimeout(() => { if (id === flow) fn(); }, sec * 1000); };
 
-function startPlay() {
+// opts: only for a match with friends (see net.js)
+function startPlay(opts) {
   initAudio(); flow++; sfx('click');
-  newMatch('play', { hero: sel.hero, diff: sel.diff, size: sel.size, gadget: myGadget(), paint: myPaint() });
+  newMatch('play', opts || { hero: sel.hero, diff: sel.diff, size: sel.size, gadget: myGadget(), paint: myPaint() });
   releaseMouse(); finale = null; ui.glitch = 0;
   el.startScreen.hidden = true; el.endScreen.hidden = true; el.pause.hidden = true; el.board.hidden = true; el.deathBanner.hidden = true; el.shop.hidden = true; el.help.hidden = true;
   el.hud.hidden = false; buildHud(); resize();
   cam.zoom = 1; cam.x = state.player.x; cam.y = state.player.y; music.mood = 1;
   // both teams on the screen
-  const card = h => `<div class="vsCard" style="--hero:${h.look.accent}">${portrait(h.def.id, h.look)}<b>${h === state.player ? 'You' : h.def.name}</b><span>${h.def.title}</span></div>`, side = t => state.heroes.filter(h => h.team === t).map(card).join('');
+  const card = h => `<div class="vsCard" style="--hero:${h.look.accent}">${portrait(h.def.id, h.look)}<b>${h === state.player ? 'You' : nameOf(h)}</b><span>${h.def.title}</span></div>`, side = t => state.heroes.filter(h => h.team === t).map(card).join('');
   el.versus.innerHTML = `<div class="vs n${state.size}"><div class="vsSide dawn">${side(DAWN)}</div><strong>VS</strong><div class="vsSide dusk">${side(DUSK)}</div></div>`;
   el.versus.hidden = false; el.versus.classList.remove('out'); ui.intro = true; sfx('announce');
   const go = () => {
@@ -37,6 +38,7 @@ function startPlay() {
 }
 
 function toMenu() {
+  stopOnline();
   flow++; finale = null; ui.intro = false; ui.glitch = 0;
   for (const id of ['hud', 'pause', 'endScreen', 'versus', 'settings', 'career', 'board']) el[id].hidden = true;
   el.startScreen.hidden = false; hideTip(); startDemo(); refreshMenu(); el.startBtn.focus();
@@ -47,6 +49,7 @@ let finale = null;
 function endMatch(winner, beacon) {
   state.over = true; state.winner = winner;
   finale = { t: 0, next: 0, b: beacon, done: false };
+  sendEnd(winner, beacon);
   if (state.mode === 'demo') return;
   ui.cine = { x: beacon.x, y: beacon.y }; ui.aim = -1; el.board.hidden = true; toggleShop(false); toggleHelp(false); hideTip();
   el.hud.classList.add('off'); music.mood = 0;
@@ -66,11 +69,11 @@ function updateFinale(dt) {
 }
 
 function showEnd() {
-  const p = state.player, won = state.winner === DAWN, grade = gradeOf(p), diff = DIFFS[sel.diff], got = [];
+  const p = state.player, won = state.winner === DAWN, grade = gradeOf(p), diff = DIFFS[state.diff], got = [];
   // achievements
   if (won) career.heroWins[p.def.id] = (career.heroWins[p.def.id] || 0) + 1;
   const f = state.flags, checks = {
-    first: won, clean: won && p.deaths === 0, hard: won && (sel.diff === 'hard' || sel.diff === 'chrome'), team: won && state.size === 3, fast: won && state.time < 480,
+    first: won, clean: won && p.deaths === 0, hard: won && (state.diff === 'hard' || state.diff === 'chrome'), team: won && state.size === 3, fast: won && state.time < 480,
     triple: f.triple, warden: f.warden, dark: f.dark, farm: f.farm || p.lastHits >= 80, everyone: HERO_IDS.every(id => career.heroWins[id]),
   };
   for (const id in ACHIEVEMENTS) if (checks[id] && !career.ach[id]) { career.ach[id] = 1; got.push(id); }
@@ -94,10 +97,11 @@ function showEnd() {
     <h3>Reputation <em>+${gain}</em></h3><dl class="gain">${rows.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${v > 0 ? '+' : ''}${v}</dd>`).join('')}</dl>
     <div class="meter"><i style="--k:${clamp(career.xp / repNeed(career.level), 0, 1)}"></i></div><p class="small">Level ${career.level}, ${repName(career.level)}${career.level > before ? ' <b class="up">Level up!</b>' : ''}</p>
     ${paints.map(q => `<p class="won2">${svg('star')}<span><b>New paint job: ${q.name}</b><small>Choose it in the menu.</small></span></p>`).join('')}${got.map(id => `<p class="won2">${svg('star')}<span><b>${ACHIEVEMENTS[id].name}</b><small>${ACHIEVEMENTS[id].text}</small></span></p>`).join('')}`;
-  el.againBtn.focus();
+  refreshLobby(); el.againBtn.focus();
 }
 
-press('startBtn', startPlay, true); press('againBtn', startPlay, true); press('menuBackBtn', toMenu, true); press('leaveBtn', toMenu, true);
+const begin = () => { if (net.role) startOnline(); else startPlay(); };
+press('startBtn', begin, true); press('againBtn', begin, true); press('menuBackBtn', toMenu, true); press('leaveBtn', leaveMatch, true);
 
 /* =====================================================================
    Quality
@@ -134,12 +138,12 @@ function frame(now) {
   requestAnimationFrame(frame);
   const real = now - lastFrame; lastFrame = now; watchPace(real);
   const dt = clamp(real / 1000, 0.001, 0.05), play = state.mode === 'play';
-  if (!ui.paused && !ui.intro) {
+  if ((net.on || !ui.paused) && !ui.intro) {      // a match with friends does not stop when you open the menu
     if (play) { handleHeldMouse(now); useQueued(); }
     // a short slow motion when you defeat a hero, or a hero defeats you
     let speed = 1;
     if (state.slow > 0) { state.slow -= dt; speed = reducedMotion ? 1 : 0.35; }
-    update(dt * speed);
+    if (net.on) netStep(dt); else update(dt * speed);
     if (finale) updateFinale(dt);
   }
   if (play && mouse.seen && !state.over && !ui.paused) {
@@ -155,9 +159,10 @@ buildMenu();
 applyQuality();
 startDemo();
 window.addEventListener('resize', resize);
-document.addEventListener('visibilitychange', () => { if (document.hidden && state.mode === 'play' && !state.over && !ui.intro && !ui.paused) setPaused(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !net.on && state.mode === 'play' && !state.over && !ui.intro && !ui.paused) setPaused(true); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k in signSprites) delete signSprites[k]; });
 requestAnimationFrame(frame);
+joinFromLink();
 
 // Small hook for testing in the browser console.
-window.twinBeacons = { state, ui, cam, view, update, render, newMatch, startPlay, toMenu, showEnd, applyQuality, pace, post, settings, career, sel, HEROES, DIFFS, SIZES, ITEMS };
+window.twinBeacons = { net, state, ui, cam, view, update, render, newMatch, startPlay, toMenu, showEnd, applyQuality, pace, post, settings, career, sel, HEROES, DIFFS, SIZES, ITEMS };

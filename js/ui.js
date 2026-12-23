@@ -50,7 +50,7 @@ function updateNews(now) {
 }
 function addFeed(winner, loser) {
   if (state.mode !== 'play') return;
-  const face = (h, lost) => `<span class="who ${h.team === DAWN ? 'dawn' : 'dusk'}${lost ? ' lost' : ''}"><i>${faceOf(h.def.id, h.look)}</i>${h === state.player ? 'You' : h.def.name}</span>`;
+  const face = (h, lost) => `<span class="who ${h.team === DAWN ? 'dawn' : 'dusk'}${lost ? ' lost' : ''}"><i>${faceOf(h.def.id, h.look)}</i>${h === state.player ? 'You' : nameOf(h)}</span>`;
   const row = make('p', '', (winner ? face(winner) : '<span class="who">City</span>') + `<b>${svg('skull')}</b>` + face(loser, true), el.feed);
   while (el.feed.children.length > 4) el.feed.firstChild.remove();
   setTimeout(() => row.remove(), 7000);
@@ -91,10 +91,10 @@ function buildHud() {
   tipOn(pb, () => `<b>${pv.name}</b> <i>always on</i><p>${pv.desc(p)}</p>`);
   p.def.abilities.forEach((ab, i) => key(ab.ult ? 'ult' : '', ab.icon, KEYS[i], ab.mana, ab.name,
     () => `<b>${ab.name}</b> <kbd>${KEYS[i]}</kbd><p>${ab.desc(p)}</p><small>Energy ${ab.mana} · ready again after ${cooldownOf(p, ab).toFixed(1).replace('.0', '')} s${p.level < ab.unlock ? ' · unlocks at level ' + ab.unlock : ''}</small>`,
-    ab.ai.range || ab.ai.radius, () => { const a = smartAim(p, ab.ai); castAbility(p, i, a.x, a.y); }));
+    ab.ai.range || ab.ai.radius, () => { const a = smartAim(p, ab.ai); order('cast', i, a.x, a.y); }));
   const g = GADGETS[p.gadget];
-  key('gadget', g.icon, 'D', '', g.name, () => `<b>${g.name}</b> <kbd>D</kbd><p>${g.desc(p)}</p><small>Your gadget · ready again after ${g.cd} s</small>`, g.range || g.radius, () => { const a = smartAim(p, { range: 500 }); useGadget(p, a.x, a.y); });
-  key('gadget stim', STIM.icon, 'F', '2', STIM.name, () => `<b>${STIM.name}</b> <kbd>F</kbd><p>${STIM.desc(p)}</p>`, 0, () => useStim(p));
+  key('gadget', g.icon, 'D', '', g.name, () => `<b>${g.name}</b> <kbd>D</kbd><p>${g.desc(p)}</p><small>Your gadget · ready again after ${g.cd} s</small>`, g.range || g.radius, () => { const a = smartAim(p, { range: 500 }); order('gadget', a.x, a.y); });
+  key('gadget stim', STIM.icon, 'F', '2', STIM.name, () => `<b>${STIM.name}</b> <kbd>F</kbd><p>${STIM.desc(p)}</p>`, 0, () => order('stim'));
   for (let i = 0; i < 6; i++) {
     const s = button('slot', '', el.items, () => { if (p.items[i]) { toggleShop(true); showItem(p.items[i], i); } else toggleShop(); canvas.focus(); });
     s.setAttribute('aria-label', `Item slot ${i + 1}`);
@@ -196,13 +196,13 @@ function showItem(id, slot = -1) {
 function buy(id) {
   const p = state.player, problem = buyProblem(p, id);
   if (problem) { toast(problem); sfx('deny'); return; }
-  buyItem(p, id); sfx('buy'); toast(`You bought ${ITEMS[id].name}.`, 'good');
+  order('buy', id);
 }
 function sell(i) {
   const p = state.player, id = p.items[i];
   if (!id) return;
   if (!canShop(p)) { toast('You can sell only at home.'); sfx('deny'); return; }
-  const got = sellPrice(id); sellItem(p, i); hideTip(); sfx('coin'); toast(`You sold ${ITEMS[id].name} for ${got} credits.`); if (!el.shop.hidden) showItem(id);
+  order('sell', i, id); hideTip(); if (!el.shop.hidden) showItem(id);
 }
 function updateShop(at, next) {
   const p = state.player;
@@ -234,7 +234,7 @@ const gradeOf = h => {
 };
 function scoreTable(end) {
   const p = state.player, best = end ? state.heroes.reduce((a, b) => (gradeOf(b).s > gradeOf(a).s ? b : a)) : null;
-  const row = h => `<tr class="${h.team === DAWN ? 'dawn' : 'dusk'}${h === p ? ' me' : ''}${h.alive || end ? '' : ' dead'}"><td class="hero"><i>${faceOf(h.def.id, h.look)}</i><span><b>${h === p ? 'You' : h.def.name}</b><small>${h === best ? 'Best player' : `Level ${h.level}`}</small></span></td><td>${h.kills} / ${h.deaths} / ${h.assists}</td><td>${h.lastHits}</td><td>${num(h.sum.hero)}</td><td>${num(h.sum.build)}</td><td>${num(h.sum.heal)}</td><td>${num(h.sum.earned)}</td><td class="its">${h.items.map(i => `<i title="${ITEMS[i].name}" class="${ITEMS[i].from ? 'up' : ''}">${svg(i)}</i>`).join('')}</td></tr>`;
+  const row = h => `<tr class="${h.team === DAWN ? 'dawn' : 'dusk'}${h === p ? ' me' : ''}${h.alive || end ? '' : ' dead'}"><td class="hero"><i>${faceOf(h.def.id, h.look)}</i><span><b>${h === p ? 'You' : nameOf(h)}</b><small>${h === best ? 'Best player' : `Level ${h.level}`}</small></span></td><td>${h.kills} / ${h.deaths} / ${h.assists}</td><td>${h.lastHits}</td><td>${num(h.sum.hero)}</td><td>${num(h.sum.build)}</td><td>${num(h.sum.heal)}</td><td>${num(h.sum.earned)}</td><td class="its">${h.items.map(i => `<i title="${ITEMS[i].name}" class="${ITEMS[i].from ? 'up' : ''}">${svg(i)}</i>`).join('')}</td></tr>`;
   return `<table class="score2"><thead><tr><th>Hero</th><th>Kills / Deaths / Assists</th><th>Last hits</th><th>Hero damage</th><th>Building damage</th><th>Healing</th><th>Credits</th><th>Items</th></tr></thead>${[DAWN, DUSK].map(t => `<tbody>${state.heroes.filter(h => h.team === t).map(row).join('')}</tbody>`).join('')}</table>`;
 }
 
@@ -280,6 +280,7 @@ function refreshMenu() {
   const need = repNeed(career.level);
   el.careerBtn.innerHTML = `<span>Reputation ${career.level}</span><b>${repName(career.level)}</b><i style="--k:${clamp(career.xp / need, 0, 1)}"></i>`;
   store.set('choice', { hero: sel.hero, diff: sel.diff, size: sel.size, gadgets: sel.gadgets, paints: sel.paints });
+  refreshLobby();
 }
 const menuHero = () => { const b = HEROES[sel.hero].base; return { level: 1, spellPower: 0, maxHp: b.hp, maxMana: b.mana, dmg: b.dmg, def: HEROES[sel.hero] }; };
 
@@ -331,15 +332,14 @@ function issueClick() {
   const p = state.player;
   if (!p || !p.alive || ui.paused) return;
   const w = mouseWorld(), t = enemyAt(w.x, w.y);
-  p.hold = false; p.amove = null; if (p.recall) cancelRecall(p);
   if (t) {
     mouse.drag = false;
     if (t.invulnerable) { toast('This building is protected. Destroy the one in front of it first.'); sfx('deny'); return; }
-    p.attackTarget = t; p.autoTarget = false; p.moveTarget = null; ui.marker = { x: t.x, y: t.y, attack: true, at: performance.now() };
+    order('attack', t.id); ui.marker = { x: t.x, y: t.y, attack: true, at: performance.now() };
   } else if (ui.amove) {
-    p.attackTarget = null; p.moveTarget = null; p.amove = groundPoint(w); ui.marker = { x: p.amove.x, y: p.amove.y, attack: true, at: performance.now() };
+    const g = groundPoint(w); order('sweep', g.x, g.y); ui.marker = { x: g.x, y: g.y, attack: true, at: performance.now() };
   } else {
-    mouse.drag = true; p.attackTarget = null; p.moveTarget = groundPoint(w); ui.marker = { x: p.moveTarget.x, y: p.moveTarget.y, attack: false, at: performance.now() };
+    const g = groundPoint(w); mouse.drag = true; order('go', g.x, g.y); ui.marker = { x: g.x, y: g.y, attack: false, at: performance.now() };
   }
   ui.amove = false;
 }
@@ -347,7 +347,7 @@ function issueClick() {
 function handleHeldMouse(now) {
   const p = state.player;
   if (!mouse.down || !mouse.drag || !p || !p.alive || now - mouse.lastCmd < 90) return;
-  mouse.lastCmd = now; p.attackTarget = null; p.amove = null; p.moveTarget = groundPoint(mouseWorld());
+  mouse.lastCmd = now; const g = groundPoint(mouseWorld()); order('go', g.x, g.y);
 }
 const releaseMouse = () => { mouse.down = false; mouse.drag = false; };
 canvas.addEventListener('pointerdown', e => {
@@ -371,7 +371,7 @@ function useSlot(i) {
   // A key pressed during a dash or a stun is remembered for a moment and used as soon as the hero is free.
   if (p.alive && (p.dash || stunned(p))) { ui.queued = { i, at: state.time }; return; }
   ui.queued = null;
-  if (i < 4) castAbility(p, i, w.x, w.y); else useGadget(p, w.x, w.y);
+  if (i < 4) order('cast', i, w.x, w.y); else order('gadget', w.x, w.y);
 }
 function useQueued() {
   const q = ui.queued, p = state.player;
@@ -382,7 +382,7 @@ function useQueued() {
 function fireAim() { const i = ui.aim; ui.aim = -1; if (i >= 0) useSlot(i); }
 const SLOT_KEYS = { KeyQ: 0, KeyW: 1, KeyE: 2, KeyR: 3, KeyD: 4 };
 
-function setPaused(on) { ui.paused = on; el.pause.hidden = !on; ui.aim = -1; releaseMouse(); if (on) { el.board.hidden = true; el.resumeBtn.focus(); } else canvas.focus(); }
+function setPaused(on) { ui.paused = on; el.pause.hidden = !on; el.pauseTitle.textContent = net.on ? 'Menu' : 'Paused'; el.pauseNote.hidden = !net.on; ui.aim = -1; releaseMouse(); if (on) { el.board.hidden = true; el.resumeBtn.focus(); } else canvas.focus(); }
 window.addEventListener('keydown', e => {
   if (e.code === 'Escape' && !el.settings.hidden) { closeCover(el.settings); return; }
   if (e.code === 'Escape' && !el.career.hidden) { closeCover(el.career); return; }
@@ -402,10 +402,10 @@ window.addEventListener('keydown', e => {
     if (!p.alive) return;
     const ready = slot < 4 ? canCast(p, slot) : p.gadgetCd <= 0;
     if (!ready || settings.instant || NO_AIM.includes(slotKind(slot))) { ui.aim = -1; useSlot(slot); } else ui.aim = slot;
-  } else if (e.code === 'KeyF') useStim(p);
+  } else if (e.code === 'KeyF') order('stim');
   else if (e.code === 'KeyA') { if (p.alive) ui.amove = true; }
-  else if (e.code === 'KeyB') { if (p.alive && !p.recall) { startRecall(p); if (p.recall) toast('Going home. Stand still for 4 seconds.'); } }
-  else if (e.code === 'KeyS') { p.moveTarget = null; p.attackTarget = null; p.amove = null; p.hold = true; if (p.recall) cancelRecall(p); }
+  else if (e.code === 'KeyB') order('home');
+  else if (e.code === 'KeyS') order('stop');
   else if (e.code === 'Space') e.preventDefault();
 });
 window.addEventListener('keyup', e => {
