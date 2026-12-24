@@ -6,11 +6,11 @@
 <title>Twin Beacons</title>
 <meta name="description" content="Twin Beacons is an occult-noir battle-arena game (MOBA) for the browser. The place is the Midnight Apple, a New York of the 1930s where magic is real. Pick one of nine heroes and fight with your Twin, a ghost that repeats your last 5 seconds. 1v1, 3v3, 5v5, a fast mode and a survival mode.">
 <meta name="theme-color" content="#0f0c0a">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230f0c0a'/%3E%3Cpath d='M9 4h5v24H9z' fill='%23ffb03a'/%3E%3Cpath d='M18 4h5v24h-5z' fill='%23a765ff'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cabin:wght@400;500;600;700&family=Limelight&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
 
@@ -103,6 +103,7 @@
     <div class="menuTools">
       <button id="careerBtn" class="rep" type="button"></button>
       <button id="controlBtn" class="btn" type="button"></button>
+      <button id="installBtn" class="btn" type="button" title="Play in its own window, also without internet" hidden>Install</button>
       <button id="settingsBtn" class="btn" type="button">Settings</button>
     </div>
   </header>
@@ -115,6 +116,7 @@
         <p class="small" id="lobbyNote" role="status"></p>
         <ol class="seats" id="seats"></ol>
         <div class="invite"><input id="nickInput" type="text" maxlength="12" autocomplete="off" placeholder="Your name" aria-label="Your name"><button id="leaveRoomBtn" class="btn" type="button">Leave room</button></div>
+        <button id="reportBtn" class="linkBtn" type="button" hidden>Copy connection report</button>
       </div>
       <h2>Enemy skill</h2><div class="pills" id="diffPick" role="radiogroup" aria-label="Enemy skill"></div><p class="small" id="diffNote"></p>
       <h2>Relic <kbd id="gadgetKey">D</kbd></h2><div class="pills icons" id="gadgetPick" role="radiogroup" aria-label="Relic"></div><p class="small" id="gadgetNote"></p>
@@ -145,21 +147,22 @@
 <div id="settings" class="cover" hidden></div>
 <div id="career" class="cover" hidden></div>
 
-<script src="js/data.js"></script>
-<script src="js/game.js"></script>
-<script src="js/twin.js"></script>
-<script src="js/street.js"></script>
-<script src="js/bots.js"></script>
-<script src="js/orders.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/post.js"></script>
-<script src="js/world.js"></script>
-<script src="js/units.js"></script>
-<script src="js/juice.js"></script>
-<script src="js/portraits.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/relay.js"></script>
-<script src="js/net.js"></script>
-<script src="js/main.js"></script>
+<script src="js/data.js?v=9"></script>
+<script src="js/game.js?v=9"></script>
+<script src="js/twin.js?v=9"></script>
+<script src="js/street.js?v=9"></script>
+<script src="js/bots.js?v=9"></script>
+<script src="js/orders.js?v=9"></script>
+<script src="js/audio.js?v=9"></script>
+<script src="js/post.js?v=9"></script>
+<script src="js/world.js?v=9"></script>
+<script src="js/units.js?v=9"></script>
+<script src="js/juice.js?v=9"></script>
+<script src="js/portraits.js?v=9"></script>
+<script src="js/ui.js?v=9"></script>
+<script src="js/relay.js?v=9"></script>
+<script src="js/net.js?v=9"></script>
+<script src="js/pwa.js?v=9"></script>
+<script src="js/main.js?v=9"></script>
 </body>
 </html>

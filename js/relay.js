@@ -1,25 +1,38 @@
 'use strict';
 /* =====================================================================
-   The second way to a friend.
+   The connection to a friend.
 
-   Two browsers first try to talk to each other directly (see net.js). A VPN or a strict network can
-   block that. Then the messages go through a free public message server, over the same kind of
-   traffic as normal web pages (a WebSocket with the MQTT protocol).
+   No single way between two browsers always works. A VPN can block one, a filter can freeze another,
+   and a free server can lose messages. So we use all ways at the same time:
 
-   Everybody can listen to such a server. So every message is encrypted, with a key made from the name
-   of the room. Only people with the invite link know that name.
+   - direct: the browsers talk to each other (WebRTC). The fastest way.
+   - lines: free public message servers. They help the browsers to find each other, and they carry
+     the match while there is no direct way.
 
-   openRelay() gives connections that work like the ones of PeerJS: open, send(), on(), close().
+   A "link" is the connection to one friend. It gives every message a number, asks for lost messages again,
+   and always uses the best way that works now. It can change the way in the middle of a match.
+
+   Everybody can listen to a public server. So every message there is encrypted, with a key made from
+   the name of the room. Only people with the invite link know that name.
    ===================================================================== */
-const RELAYS = [{ url: 'wss://broker.hivemq.com:8884/mqtt' }, { url: 'wss://public.cloud.shiftr.io:443/mqtt', login: 'public' }];
-const RELAY_EVERY = 1 / 15;           // seconds between two pictures of the match: be polite to a free server
-const RELAY_AHEAD = 8;                // so many messages can be on their way. After that, wait for the friend
+const LINES = [
+  { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
+  { name: 'shiftr', url: 'wss://public.cloud.shiftr.io:443/mqtt', login: 'public' },
+  { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt', cost: 3 },          // it loses many messages: only when the others are much slower
+];
+// These servers only tell a browser its own internet address.
+const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478', 'stun:stun.nextcloud.com:443'] }] };
+const RELAY_EVERY = 1 / 15;           // seconds between two pictures of the match over a line: be polite to a free server
+const SIGNAL = '\u0001';              // a message that starts with this helps to make the direct way. The game does not see it
 
-const openRelay = (() => {
-  const enc = new TextEncoder(), dec = new TextDecoder(), LAST = 9e15;       // LAST: the number of the message that ends a connection
+const openWire = (() => {
+  const enc = new TextEncoder(), dec = new TextDecoder();
   const text = s => { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
   const hash = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode('twin-beacons ' + s)));
   const hex = b => [...b].map(n => n.toString(16).padStart(2, '0')).join('');
+  const newName = () => hex(crypto.getRandomValues(new Uint8Array(8)));
+
+  /* ---------- the language of the public servers (MQTT) ---------- */
   function packet(type, head, body = []) {
     const size = []; let n = head.length + body.length;
     do { size.push((n & 127) | (n > 127 ? 128 : 0)); n >>= 7; } while (n);
@@ -27,129 +40,254 @@ const openRelay = (() => {
     out.set([type, ...size, ...head]); out.set(body, 1 + size.length + head.length);
     return out;
   }
-
-  // One message server. It connects again after a problem. tick() runs once per second.
-  function openLine(server, inbox, onReady, onBody) {
-    let ws = null, buf = new Uint8Array(0), heard = 0, pinged = 0, nextTry = 0, fails = 0;
+  function mqtt(server, inbox) {
+    let buf = new Uint8Array(0);
+    const name = server.login ? [...text(server.login), ...text(server.login)] : [], topic = who => text('twinbeacons/' + who);
+    return {
+      hello: packet(0x10, [...text('MQTT'), 4, server.login ? 0xC2 : 2, 0, 60, ...text('tb' + newName()), ...name]),
+      ping: packet(0xC0, []),
+      wrap: (to, body) => packet(0x30, topic(to), body),
+      read(data, reply, ready, body, bad) {
+        const more = new Uint8Array(data), all = new Uint8Array(buf.length + more.length);
+        all.set(buf); all.set(more, buf.length); buf = all;
+        while (buf.length > 1) {
+          let i = 1, len = 0, m = 1, b;
+          do { if (i >= buf.length) return; b = buf[i++]; len += (b & 127) * m; m *= 128; } while (b & 128 && i < 5);
+          if (buf.length < i + len) return;
+          const type = buf[0] >> 4, p = buf.slice(i, i + len);
+          buf = buf.slice(i + len);
+          if (type === 2) { if (p[1]) { bad(); return; } reply(packet(0x82, [0, 1, ...topic(inbox), 0])); }
+          else if (type === 9) { if (p[2] > 2) { bad(); return; } ready(); }
+          else if (type === 3) body(p.slice(2 + (p[0] << 8 | p[1])));
+        }
+      },
+    };
+  }
+  // One public server. It connects again after a problem. tick() runs once per second.
+  function openLine(server, inbox, onBody, log) {
+    let ws = null, talk = null, heard = 0, pinged = 0, nextTry = 0, fails = 0;
     const line = {
-      ready: false,
-      send(topic, body) { if (line.ready && ws.readyState === 1) ws.send(packet(0x30, text(topic), body)); },
+      name: server.name, cost: server.cost || 1, ready: false, drops: 0,
+      send(to, body) { if (line.ready && ws.readyState === 1) ws.send(talk.wrap(to, body)); },
       tick(now) {
         if (!ws) { if (now >= nextTry) start(now); return; }
-        if (now - heard > (line.ready ? 25000 : 5000)) { drop(now); return; }                      // no answer: start again
-        if (line.ready && now - pinged > 9000) { pinged = now; ws.send(packet(0xC0, [])); }
+        if (now - heard > (line.ready ? 7500 : 8000)) { drop(now, 'no answer'); return; }          // some filters freeze a connection after a few kilobytes. A new one works again
+        if (line.ready && now - heard > 1900 && now - pinged > 1900) { pinged = now; if (ws.readyState === 1) ws.send(talk.ping); }
       },
-      stop() { nextTry = Infinity; if (ws) drop(0); nextTry = Infinity; },
+      stop() { nextTry = Infinity; if (ws) drop(0, ''); nextTry = Infinity; },
     };
-    function drop(now) {
+    function drop(now, why) {
       const old = ws;
-      ws = null; line.ready = false; nextTry = now + Math.min(60000, 1000 * 2 ** fails++);
+      if (why) { log(`${server.name}: ${why}`); line.drops++; }
+      ws = null; line.ready = false; nextTry = now + Math.min(15000, 1000 * 2 ** fails++);
       old.onopen = old.onmessage = old.onclose = old.onerror = null;
       try { old.close(); } catch (e) { /* it is closed already */ }
     }
     function start(now) {
-      heard = pinged = now; buf = new Uint8Array(0);
+      heard = pinged = now;
+      talk = mqtt(server, inbox);
       try { ws = new WebSocket(server.url, 'mqtt'); } catch (e) { nextTry = Infinity; return; }
+      const mine = ws, gone = why => { if (ws === mine) drop(performance.now(), why); };
       ws.binaryType = 'arraybuffer';
-      const name = server.login ? [...text(server.login), ...text(server.login)] : [];
-      ws.onopen = () => ws.send(packet(0x10, [...text('MQTT'), 4, server.login ? 0xC2 : 2, 0, 60, ...text('tb' + hex(crypto.getRandomValues(new Uint8Array(9)))), ...name]));
-      ws.onclose = ws.onerror = () => { if (ws) drop(performance.now()); };
-      ws.onmessage = e => { heard = performance.now(); read(new Uint8Array(e.data)); };
-    }
-    function read(more) {
-      const all = new Uint8Array(buf.length + more.length);
-      all.set(buf); all.set(more, buf.length); buf = all;
-      while (ws && buf.length > 1) {
-        let i = 1, len = 0, m = 1, b;
-        do { if (i >= buf.length) return; b = buf[i++]; len += (b & 127) * m; m *= 128; } while (b & 128 && i < 5);
-        if (buf.length < i + len) return;
-        const type = buf[0] >> 4, p = buf.slice(i, i + len);
-        buf = buf.slice(i + len);
-        if (type === 2) { if (p[1]) drop(performance.now()); else ws.send(packet(0x82, [0, 1, ...text(inbox), 0])); }
-        else if (type === 9) { line.ready = true; fails = 0; onReady(line); }
-        else if (type === 3) onBody(line, p.subarray(2 + (p[0] << 8 | p[1])));
-      }
+      ws.onopen = () => { mine.send(talk.hello); };
+      ws.onclose = ws.onerror = () => gone('closed');
+      ws.onmessage = e => {
+        heard = performance.now();
+        talk.read(e.data, b => mine.send(b), () => { line.ready = true; fails = 0; log(`${server.name}: ready`); }, b => onBody(line, b), () => gone('refused'));
+      };
     }
     return line;
   }
 
-  /* room: the name of the room. role: 'host' or 'guest'. onConn gets every new connection, for a guest only one, at once.
-     A message inside: kind | who | number | the last number that came from the other side | text
-     kinds: h: "hi, are you there?" and its answer. d: data. a: only says which messages came. */
-  return function (room, role, onConn) {
-    const host = role === 'host', id = hex(crypto.getRandomValues(new Uint8Array(8))), conns = new Map();
-    let lines = [], keys = null, topic = '', stopped = false, out = Promise.resolve(), knock = false;
-    const inboxOf = who => `twinbeacons/${topic}/${who}`;
+  /* room: the name of the room. role: 'host' or 'guest'. onLink gets every new link, for a guest only one, at once.
+     A message: kind | who | number | the last number that came from the other side | text
+     kinds: p, q: "are you there?" and its answer, with the time. d: data. a: which messages came ("!": one is missing). x: the end. */
+  return function (room, role, onLink) {
+    const host = role === 'host', id = newName(), links = new Map(), ended = new Set(), news = [], born = performance.now();
+    let lines = [], keys = null, topic = '', stopped = false, out = Promise.resolve(), inn = Promise.resolve(), linesAt = -1e9;
+    const log = s => { news.push(`${((performance.now() - born) / 1000).toFixed(1)}s ${s}`); if (news.length > 60) news.splice(5, 1); };
+    const inboxOf = who => `${topic}/${who}`;
     async function seal(to, plain) {
       const iv = crypto.getRandomValues(new Uint8Array(12)), box = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(to) }, keys, enc.encode(plain))), all = new Uint8Array(12 + box.length);
       all.set(iv); all.set(box, 12);
       return all;
     }
-    // Encryption takes a moment. The queue keeps the right order.
-    const post = (line, to, plain) => { out = out.then(async () => { const body = await seal(to, plain); line.send(to, body); }).catch(() => {}); };
+    const post = (line, to, plain) => { out = out.then(async () => { const body = await seal(to, plain); line.send(to, body); }).catch(() => {}); };       // the queue keeps the right order
 
-    function makeConn(who) {
-      const on = { open: [], data: [], close: [], error: [], gap: [] }, to = () => inboxOf(host ? who : 'host');
-      let sent = 0, came = 0, reached = 0, told = 0, bye = null;
-      const conn = {
-        relay: true, open: false, peer: who, line: null,
-        on(name, fn) { on[name].push(fn); },
-        fire(name, v) { for (const fn of on[name]) fn(v); },
-        get bufferSize() { return Math.max(0, sent - reached - RELAY_AHEAD); },
-        send(plain) { if (conn.open) { told = came; post(conn.line, to(), ['d', who, ++sent, came, plain].join('|')); } },
-        hi(line) { post(line, to(), ['h', who, 0, 0, ''].join('|')); },
-        close() { conn.open = false; },
+    function makeLink(who) {
+      const on = { open: [], data: [], close: [] }, to = inboxOf(host ? who : 'host'), ways = new Map(), queue = [], early = new Map(), pcs = new Map();
+      let sent = 0, came = 0, owe = 0, askAt = 0, cur = null, bye = null, closed = false, least = 1000, room = 6, heardAt = performance.now(), dialAt = 0, dials = 0;
+      const fire = (name, v) => { for (const fn of on[name]) fn(v); };
+      const write = (way, kind, n, body = '') => way.out([kind, who, n, came, body].join('|'));
+      const direct = () => { for (const w of ways.values()) if (w.direct && fresh(w)) return w; return null; };
+      const pause = w => (w.direct ? 600 : direct() ? 4000 : 1000);                   // ms between two pings
+      const fresh = (w, now = performance.now()) => now - w.heard < (w.direct ? 2000 : pause(w) * 3 + 1500);
+      const speed = w => (w.rtt === null ? 5000 : w.rtt * (w.line ? w.line.cost : 1)) + w.bad * 500;       // bad: it answers, but it loses messages of the game
+      function choose() {
+        const good = [...ways.values()].filter(w => fresh(w)).sort((a, b) => speed(a) - speed(b));
+        let best = good.find(w => w.direct) || good[0] || null;
+        if (best && cur && !best.direct && !cur.direct && good.includes(cur) && speed(best) > speed(cur) * 0.6) best = cur;      // do not jump between two lines that are almost the same
+        if (best && best !== cur) log(`${host ? 'friend ' + who.slice(0, 4) : 'host'}: now over ${best.name}`);
+        if (best && best !== cur) { cur = best; for (const m of queue) again(m); }         // what was on its way over the old one is probably lost
+        return best;
+      }
+      const wayOf = line => { let w = ways.get(line); if (!w) ways.set(line, w = { name: line.name, line, out: plain => post(line, to, plain), rtt: null, bad: 0, heard: -1e9, pinged: -1e9 }); return w; };
+      // room: how many messages can be on their way over a line. A slow server gets fewer, so the pictures are not old when they arrive.
+      function gotUpTo(n) {
+        const now = performance.now(); let m = null;
+        while (queue.length && queue[0].n <= n) m = queue.shift();
+        if (m) room = now - m.born > Math.max(350, 1.8 * least) ? Math.max(1, room * 0.75) : Math.min(12, room + 0.25);
+      }
+      function answer(hole, way = cur) { if (!way) return; owe = 0; askAt = performance.now(); write(way, 'a', 0, hole ? '!' : ''); }
+      function again(m, everywhere) {
+        m.at = performance.now(); if (everywhere) m.tries++;
+        for (const w of everywhere ? ways.values() : [cur]) if (w) write(w, 'd', m.n, m.body);
+      }
+      const link = {
+        open: false, peer: who, on(name, fn) { on[name].push(fn); },
+        get slow() { return !cur || !cur.direct; },
+        get way() { return cur ? cur.name : ''; },
+        // Too many messages are on their way, or they need too long: wait, so there is no queue of old pictures.
+        get busy() {
+          if (!cur) return true;
+          if (cur.direct) return queue.length > 40 || cur.channel.bufferedAmount > 8000;
+          return queue.length >= room || (queue.length > 0 && performance.now() - queue[0].born > Math.max(400, 1.5 * least));
+        },
+        send(body) {
+          if (!link.open) return;
+          const way = choose(), now = performance.now(), m = { n: ++sent, body, at: now, born: now, tries: 0 };
+          queue.push(m); owe = 0;
+          if (way) write(way, 'd', m.n, body);
+        },
+        close(quiet) {
+          if (closed) return;
+          closed = true;
+          if (!quiet) for (const w of ways.values()) write(w, 'x', 0);
+          link.open = false; ended.add(who); links.delete(who);
+          setTimeout(() => { for (const t of pcs.values()) t.pc.close(); }, 300);
+        },
         // The page closes now, so there is no time to encrypt: this message was made before.
-        hangUp() { if (conn.open && bye) conn.line.send(to(), bye); conn.open = false; },
-        start(line) {
-          conn.line = line; conn.open = true;
-          seal(to(), ['d', who, LAST, 0, '{"k":"bye"}'].join('|')).then(b => { bye = b; });
+        hangUp() { for (const w of ways.values()) if (w.direct) write(w, 'x', 0); else if (bye) w.line.send(to, bye); link.open = false; },
+        take(way, kind, n, ack, body) {
+          if (closed) return;
+          const now = performance.now();
+          way.heard = heardAt = now;
+          if (kind === 'p') write(way, 'q', n);
+          else if (kind === 'q') { const t = Math.max(1, now - n); way.rtt = way.rtt === null ? t : way.rtt * 0.7 + t * 0.3; if (way === cur) least = Math.min(least * 1.02, t); }          // least: the time of an answer when there is no queue
+          else if (kind === 'x') { link.close(true); fire('close'); return; }
+          if (!link.open && (kind === 'p' || kind === 'q')) { link.open = true; choose(); seal(to, ['x', who, 0, 0, ''].join('|')).then(b => { bye = b; }); fire('open'); }
+          if (!cur || !fresh(cur, now)) choose();
+          gotUpTo(ack);
+          if (kind === 'a' && body === '!' && queue.length && now - queue[0].at > (cur && cur.rtt || 200) * 0.8) again(queue[0]);
+          if (kind !== 'd') return;
+          owe++;
+          if (n <= came) { answer(early.size > 0, way); return; }          // a copy: our answer was lost, so give it on the way that works
+          if (n < came + 500) early.set(n, body);
+          while (early.has(came + 1)) {
+            const b = early.get(++came); early.delete(came);
+            if (b[0] === SIGNAL) signal(b.slice(1)); else fire('data', b);
+            if (closed) return;
+          }
+          if (early.size && now - askAt > 80) answer(true); else if (owe >= 3) answer(false);
         },
-        take(kind, n, ack, plain) {
-          if (!conn.open || n <= came) return;               // an old message that somebody sends again
-          const hole = n !== LAST && n !== came + 1;
-          came = n; reached = Math.max(reached, Math.min(ack, sent));
-          if (hole) conn.fire('gap');
-          if (kind === 'd') conn.fire('data', plain);
-          if (conn.open && came !== LAST && kind === 'd' && came - told >= 3) { told = came; post(conn.line, to(), ['a', who, ++sent, came, ''].join('|')); }
+        tick(now) {
+          if (closed) return;
+          for (const l of lines) if (l.ready) wayOf(l); else ways.delete(l);
+          for (const w of ways.values()) if (now - w.pinged > pause(w)) { w.pinged = now; w.bad *= 0.96; write(w, 'p', Math.round(now)); }
+          if (!link.open) return;
+          choose();
+          if (owe && now - askAt > (cur && cur.direct ? 100 : 180)) answer(early.size > 0);
+          // No answer for too long: send the oldest message again, over all ways. Only this one, because a slow server gets slower with every copy.
+          const first = queue[0], wait = first && Math.max(cur && cur.direct ? 500 : 700, 3 * (cur && cur.rtt || 300)) * Math.min(4, 2 ** first.tries);
+          if (first && now - first.at > wait) { if (cur) cur.bad = Math.min(8, cur.bad + 1); again(first, true); }
+          if (!host && !direct() && now > dialAt) dial(now);
         },
+        get idle() { return performance.now() - heardAt; },
+        about: () => `${link.open ? 'connected' : 'no answer yet'}, now: ${cur ? cur.name : 'nothing'}, waiting messages: ${queue.length}\n` + [...ways.values()].map(w => `    ${w.name}: ${w.heard < 0 ? 'no answer from the friend' : `${fresh(w) ? 'works' : 'silent'}, ${w.rtt === null ? '?' : Math.round(w.rtt)} ms`}`).join('\n')
+          + [...pcs.values()].map(t => `\n    direct try ${t.n}: ${t.pc.iceConnectionState}, own addresses: ${[...t.own].join(' ') || 'none'}, friend: ${[...t.other].join(' ') || 'none'}`).join(''),
       };
-      conns.set(who, conn);
-      return conn;
+
+      /* ---------- the direct way. The guest starts it, and starts it again when it breaks ---------- */
+      const tell = m => link.send(SIGNAL + JSON.stringify(m));
+      const kindOf = c => (/ typ (\w+)/.exec(c) || [])[1] + (/ tcp /i.test(c) ? '/tcp' : '');
+      function makePc(n) {
+        for (const [k, t] of pcs) if (k < n - 1 && !(t.way && fresh(t.way))) { t.pc.close(); pcs.delete(k); }        // keep the last one: it can still work
+        const pc = new RTCPeerConnection(ICE), t = { n, pc, own: new Set(), other: new Set(), ice: [], way: null };
+        pcs.set(n, t);
+        pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) { t.own.add(kindOf(e.candidate.candidate)); tell({ n, ice: e.candidate.toJSON() }); } };
+        pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'failed') { log(`direct try ${n}: failed`); if (!direct()) dialAt = Math.min(dialAt, performance.now() + 1000); } };
+        return t;
+      }
+      function useChannel(t, channel) {
+        channel.onopen = () => {
+          if (closed) return;
+          log(`direct try ${t.n}: open`);
+          const now = performance.now();
+          t.way = { name: 'direct', direct: true, channel, out: plain => { if (channel.readyState === 'open') try { channel.send(plain); } catch (e) { /* the message is sent again later */ } }, rtt: null, bad: 0, heard: -1e9, pinged: now };
+          ways.set(t, t.way); write(t.way, 'p', Math.round(now));          // it counts only after an answer
+        };
+        channel.onmessage = e => { if (typeof e.data === 'string' && t.way) read(t.way, e.data, link); };
+        channel.onclose = () => { if (t.way) log(`direct try ${t.n}: closed`); ways.delete(t); t.way = null; if (!closed) dialAt = Math.min(dialAt, performance.now() + 500); };
+      }
+      async function dial(now) {
+        if (!window.RTCPeerConnection) { dialAt = Infinity; return; }
+        dialAt = now + (dials < 3 ? 4000 : dials < 8 ? 8000 : 30000); dials++;
+        try {
+          const t = makePc(dials); useChannel(t, t.pc.createDataChannel('game'));
+          await t.pc.setLocalDescription(await t.pc.createOffer());
+          tell({ n: t.n, sdp: t.pc.localDescription.toJSON() });
+        } catch (e) { log('direct: ' + e.message); }
+      }
+      let steps = Promise.resolve();
+      function signal(s) { steps = steps.then(() => onSignal(JSON.parse(s))).catch(e => log('direct: ' + e.message)); }
+      async function onSignal(m) {
+        if (closed || !window.RTCPeerConnection || !Number.isInteger(m.n)) return;
+        let t = pcs.get(m.n);
+        if (host && !t && m.sdp && m.sdp.type === 'offer') { t = makePc(m.n); const mine = t; t.pc.ondatachannel = e => useChannel(mine, e.channel); }
+        if (!t) return;
+        if (m.sdp) {
+          await t.pc.setRemoteDescription(m.sdp);
+          if (host) { await t.pc.setLocalDescription(await t.pc.createAnswer()); tell({ n: t.n, sdp: t.pc.localDescription.toJSON() }); }
+          for (const c of t.ice.splice(0)) await t.pc.addIceCandidate(c).catch(() => {});
+        } else if (m.ice) { t.other.add(kindOf(m.ice.candidate)); if (t.pc.remoteDescription) await t.pc.addIceCandidate(m.ice).catch(() => {}); else t.ice.push(m.ice); }
+      }
+      links.set(who, link); link.wayOf = wayOf;
+      return link;
     }
 
-    let inn = Promise.resolve();
+    const cut = plain => { const [kind, who, n, ack] = plain.split('|', 4); return [kind, who, +n, +ack, plain.slice(kind.length + who.length + n.length + ack.length + 4)]; };
+    function read(way, plain, link) { const [kind, who, n, ack, body] = cut(plain); if (who === link.peer) link.take(way, kind, n, ack, body); }
     function onBody(line, body) {
       inn = inn.then(async () => {
         if (stopped || body.length < 29) return;
         const inbox = inboxOf(host ? 'host' : id);
         let plain; try { plain = dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: body.slice(0, 12), additionalData: enc.encode(inbox) }, keys, body.slice(12))); } catch (e) { return; }      // not from this room
-        const [kind, who, n, ack] = plain.split('|', 4), rest = plain.slice(kind.length + who.length + n.length + ack.length + 4);
-        let conn = conns.get(who);
-        if (kind !== 'h') { if (conn && conn.line === line) conn.take(kind, +n, +ack, rest); return; }
-        if (host) {
-          if (!conn) { if (conns.size > 200) return; conn = makeConn(who); conn.start(line); onConn(conn); }
-          if (conn.open && conn.line === line) conn.hi(line);
-        } else if (conn && !conn.line) {
-          conn.start(line);
-          for (const l of lines) if (l !== line) l.stop();
-          conn.fire('open');
+        const [kind, who, n, ack, rest] = cut(plain);
+        let link = links.get(who);
+        if (!link) {
+          if (!host || kind === 'x') return;
+          if (ended.has(who)) { post(line, inboxOf(who), ['x', who, 0, 0, ''].join('|')); return; }         // this friend was gone for too long: they must come in again
+          if (kind !== 'p' || links.size > 50) return;
+          link = makeLink(who); onLink(link);
         }
+        link.take(link.wayOf(line), kind, n, ack, rest);
       }).catch(e => console.error(e));
     }
-    const mine = host ? null : makeConn(id), greet = line => { if (mine && knock && !mine.line) mine.hi(line); };
-    if (mine) onConn(mine);
+
     if (window.WebSocket && window.crypto && crypto.subtle) Promise.all([hash('topic ' + room), hash('key ' + room)]).then(async ([t, k]) => {
       topic = hex(t.subarray(0, 16)); keys = await crypto.subtle.importKey('raw', k, 'AES-GCM', false, ['encrypt', 'decrypt']);
-      if (!stopped) lines = RELAYS.map(s => openLine(s, inboxOf(host ? 'host' : id), greet, onBody));
-      for (const l of lines) l.tick(performance.now());
-    }).catch(() => {});
+      if (stopped) return;
+      lines = LINES.map(s => openLine(s, inboxOf(host ? 'host' : id), onBody, log));
+      if (!host) onLink(makeLink(id));
+    }).catch(e => log('start: ' + e.message)); else log('this browser cannot encrypt here');
     return {
-      id,
       get ready() { return lines.some(l => l.ready); },
-      knock() { knock = true; },                             // a guest says hi only when the direct way needs too long
-      tick(now) { for (const l of lines) { l.tick(now); if (l.ready) greet(l); } },
-      stop() { stopped = true; for (const c of conns.values()) c.open = false; for (const l of lines) l.stop(); },
+      tick(now) {
+        if (now - linesAt > 1000) { linesAt = now; for (const l of lines) l.tick(now); }
+        for (const l of [...links.values()]) { l.tick(now); if (host && l.idle > 40000) l.close(true); }
+      },
+      stop() { stopped = true; for (const l of [...links.values()]) l.close(true); for (const l of lines) l.stop(); },
+      about: () => ['Servers:', ...lines.map(l => `  ${l.name}: ${l.ready ? 'connected' : 'NOT connected'}${l.drops ? `, problems: ${l.drops}` : ''}`), `Friends: ${links.size}`, ...[...links.values()].map(l => `  ${l.peer.slice(0, 4)}: ${l.about()}`), 'What happened:', ...news.map(s => '  ' + s)].join('\n'),
     };
   };
 })();
