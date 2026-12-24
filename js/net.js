@@ -646,7 +646,7 @@ function refreshLobby() {
   el.pauseCopy.hidden = !host || !net.link || roomFull();                 // friends can also join a running match
   el.startBtn.disabled = el.againBtn.disabled = guest;
   const wait = net.conn ? 'Waiting for the host' : 'Connecting…';         // do not say "waiting" before the friend can see you
-  el.startBtn.textContent = guest ? wait : 'Start battle'; el.againBtn.textContent = guest ? wait : 'Play again';
+  el.startBtn.textContent = guest ? wait : 'Start the night'; el.againBtn.textContent = guest ? wait : 'Play again';
   const taken = net.role ? net.seats.filter((s, i) => i !== net.me).map(s => s.hero) : [];
   for (const b of el.heroPick.children) b.disabled = taken.includes(b.dataset.id);
   for (const b of el.diffPick.children) b.disabled = guest;

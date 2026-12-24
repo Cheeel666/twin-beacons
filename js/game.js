@@ -310,12 +310,12 @@ function updateEvents(dt) {
     s.type = null; s.at = t + POWER_AGAIN;
   }
   const b = state.blackout;
-  if (!b.warned && t >= b.at - BLACKOUT_WARN) { b.warned = true; toast('Power cut in 10 seconds. All towers will go offline.'); sfx('alarm'); }
+  if (!b.warned && t >= b.at - BLACKOUT_WARN) { b.warned = true; toast('The lights go out in 10 seconds. All towers will fall asleep.'); sfx('alarm'); }
   if (t >= b.at) {
     b.until = t + BLACKOUT_TIME; b.at = t + BLACKOUT_AGAIN; b.warned = false;
-    announce('Blackout', `Towers are offline for ${BLACKOUT_TIME} seconds`, 'dark'); sfx('powerdown');
+    announce('Blackout', `Towers sleep for ${BLACKOUT_TIME} seconds`, 'dark'); sfx('powerdown');
   }
-  if (b.until > 0 && t >= b.until) { b.until = -1; toast('The power is back. Towers are online again.'); sfx('powerup'); }
+  if (b.until > 0 && t >= b.until) { b.until = -1; toast('The lights are back. Towers are awake again.'); sfx('powerup'); }
   updateTrain(dt);
   updateTrails();
 }
@@ -408,7 +408,7 @@ function dealDamage(src, tgt, amount, type, crit) {
       if (src.kind === 'twin') actor.sum.twin += full;
       flowHit(actor, type);
       if (actor.alive && mod(actor, 'vampire')) heal(actor, full * 0.12, true);
-      if (tgt.hp > 0 && tgt.hp < tgt.maxHp * 0.12 && mod(actor, 'execute')) { tgt.hp = 0; addText(tgt.x, tgt.y - tgt.r - 60, 'DELETED', '#ff2e7e', 34, true); }
+      if (tgt.hp > 0 && tgt.hp < tgt.maxHp * 0.12 && mod(actor, 'execute')) { tgt.hp = 0; addText(tgt.x, tgt.y - tgt.r - 60, 'LAST RITES', '#8cf0b4', 34, true); }
     }
     tgt.flow.v = Math.max(0, tgt.flow.v - full / tgt.maxHp * 45);
     forPlayer(tgt, () => hurtFlash(full / tgt.maxHp * 2.2, type === 'dot'));
@@ -423,7 +423,7 @@ function dealDamage(src, tgt, amount, type, crit) {
   // the number is shown to the player who made the damage, and to the player who took it
   if (full >= 1) for (const q of people) forPlayer(q, () => {
     if (crit && actor === q) { hitStop(0.045); kick(0.012, 0); }
-    const color = tgt === q ? '#ff6b7d' : crit ? ACID : type === 'spell' ? '#8fe9ff' : type === 'dot' ? '#ff9d5c' : type === 'proc' ? '#c9b3ff' : '#ffffff';
+    const color = tgt === q ? '#ff6b7d' : crit ? '#ffcf5a' : type === 'spell' ? '#a8e4dc' : type === 'dot' ? '#ff9d5c' : type === 'proc' ? '#d8c8a8' : '#fff8ea';
     damageText(tgt.id, tgt.x, tgt.y - tgt.r - 14, full, type, color, !!crit);
   });
   if (tgt.hp <= 0) {
@@ -478,7 +478,7 @@ function chainLightning(h, from, first, dmg, jumps, falloff, type, skip) {
     }
     if (!t) return;
     hit.add(t);
-    state.fx.push({ type: 'bolt', x: a.x, y: a.y, x2: t.x, y2: t.y, life: 0.28, t: 0, color: type === 'proc' ? '#b9a8ff' : '#ffe76a', seed: Math.random() * 1000 });
+    state.fx.push({ type: 'bolt', x: a.x, y: a.y, x2: t.x, y2: t.y, life: 0.28, t: 0, color: type === 'proc' ? '#d8e8c8' : '#ffe76a', seed: Math.random() * 1000 });
     fxSparks(t.x, t.y, '#fff2a8', 5, 220, 4);
     a = { x: t.x, y: t.y };
     if (type === 'spell') applyHit({ src: h, dmg }, t); else dealDamage(h, t, dmg, type);
@@ -491,7 +491,7 @@ function killUnit(u, src) {
   const killer = actor && actor.kind === 'hero' ? actor : null;
   loseLove(u);
   u.alive = false; u.hp = 0; u.buffs.length = 0; u.target = null;
-  if (u.kind === 'twin') { twinGone(u); if (killer) { earn(killer, 15); forPlayer(killer, () => addText(u.x, u.y - 34, '+15', '#ffe066', 20)); } return; }
+  if (u.kind === 'twin') { twinGone(u); if (killer) { earn(killer, 15); forPlayer(killer, () => addText(u.x, u.y - 34, '+15', '#f0c860', 20)); } return; }
   const small = u.kind === 'creep' || u.kind === 'neutral' || u.kind === 'turret';
   if (u.type === 'warden' || u.kind === 'boss') fxExplode(u.x, u.y, 150, TEAM[u.team].main);
   else if (small) { fxSparks(u.x, u.y, TEAM[u.team].main, 9, 230, 4); fxDebris(u.x, u.y, 5, TEAM[u.team].main); sfxAt('pop', u); }
@@ -503,7 +503,7 @@ function killUnit(u, src) {
       const g = Math.round(u.gold * goldMul(killer) * (1 + FLOW_GOLD * killer.flow.rank));
       earn(killer, g); killer.lastHits++;
       if (isPerson(killer)) flowLastHit(killer);
-      forPlayer(killer, () => { addText(u.x, u.y - 34, '+' + Math.round(g * (state.rules.gold || 1)), '#ffe066', 22 + Math.min(12, killer.flow.chain)); fxCoins(u); if (killer.lastHits >= 80) setFlag('farm'); });
+      forPlayer(killer, () => { addText(u.x, u.y - 34, '+' + Math.round(g * (state.rules.gold || 1)), '#f0c860', 22 + Math.min(12, killer.flow.chain)); fxCoins(u); if (killer.lastHits >= 80) setFlag('farm'); });
       if (killer.mods.length) modLastHit(killer, u);
       if (state.night) state.night.kills++;
       for (const h of state.heroes) {
@@ -517,7 +517,7 @@ function killUnit(u, src) {
         for (const h of state.heroes) if (h.alive && h.team === killer.team && dist(h, u) < SHARE_RANGE) {
           addBuff(h, { id: 'rage', dur: 75, power: 0.12 });
           fxRing(h.x, h.y, 80, 20, 0.5, '#ff5b3d', 6);
-          forPlayer(h, () => toast('Combat chip: you deal 12% more damage for 75 seconds.', 'good'));
+          forPlayer(h, () => toast('Golem heart: you deal 12% more damage for 75 seconds.', 'good'));
         }
       }
     }
@@ -536,7 +536,7 @@ function killUnit(u, src) {
     w.facing = u.facing; w.born = state.time;
     fxRing(u.x, u.y, 30, 420, 1, TEAM[team].main, 12);
     if (team === DAWN) setFlag('warden');
-    announce(team === DAWN ? 'The Warden is yours' : 'The enemy took the Warden', team === DAWN ? 'It walks down the road and breaks towers. +160 credits' : 'It walks to your towers. Stop it!', team === DAWN ? 'good' : 'bad');
+    announce(team === DAWN ? 'The Warden is yours' : 'The enemy took the Warden', team === DAWN ? 'It walks down the road and breaks towers. +160 dollars' : 'It walks to your towers. Stop it!', team === DAWN ? 'good' : 'bad');
   } else if (u.kind === 'hero') {
     u.deaths++; quip(u, 'fall');
     u.respawn = (5 + 1.7 * u.level) * (state.night ? 0.6 : 1);
@@ -547,7 +547,7 @@ function killUnit(u, src) {
     fxExplode(u.x, u.y, 60, u.look.accent); fxGhost(u, true);
     fxVoxels(u);
     for (const h of [u, killer]) forPlayer(h, () => bigMoment(u, h === killer));
-    if (killer && src.kind === 'twin') forPlayer(killer, () => { setFlag('twin'); addText(u.x, u.y - u.r - 64, 'Twin kill', '#8dffcf', 32, true); });
+    if (killer && src.kind === 'twin') forPlayer(killer, () => { setFlag('twin'); addText(u.x, u.y - u.r - 64, 'Twin kill', '#b9e6da', 32, true); });
     rewardHeroKill(u, killer);
   } else if (u.kind === 'tower') {
     for (const h of state.heroes) if (h.team !== u.team) { earn(h, 180); grantXp(h, 120); }
@@ -556,7 +556,7 @@ function killUnit(u, src) {
     fxExplode(u.x, u.y, 170, TEAM[u.team].main); shockwave(u.x, u.y, 1);
     sfxAt('boom2', u);
     if (u.team === DUSK && isBlackout()) setFlag('dark');
-    announce(u.team === DAWN ? 'Your tower is down' : 'Enemy tower is down', u.team === DAWN ? 'Hold the next one' : '+180 credits for every teammate', u.team === DAWN ? 'bad' : 'good');
+    announce(u.team === DAWN ? 'Your tower is down' : 'Enemy tower is down', u.team === DAWN ? 'Hold the next one' : '+180 dollars for every teammate', u.team === DAWN ? 'bad' : 'good');
   } else if (u.kind === 'beacon') {
     state.shake = 1;
     endMatch(1 - u.team, u);
@@ -586,7 +586,7 @@ function loseLove(h) {
   addText(h.x, h.y - h.r - 40, 'Heartbreak!', '#ffd0d8', 34, true); fxDebris(h.x, h.y, 8, h.look.accent); sfxAt('heartbreak', h);
 }
 // Somebody falls in love: they walk to him (or to his Twin) and cannot do anything else.
-const LOVE_WORDS = ['He smells so good…', 'Why do I like him?', 'Wow. That hoodie…', 'Call me!', 'My heart! My armor!', 'I am not crying!'];
+const LOVE_WORDS = ['He smells so good…', 'Why do I like him?', 'Wow. That suit…', 'Call me!', 'My heart! My armor!', 'I am not crying!'];
 function charm(src, u, dur) {
   addBuff(u, { id: 'charm', dur, stun: true, by: src });
   if (u.kind !== 'hero' || !inLove(u)) return;
@@ -606,7 +606,7 @@ function fanClub(x, y, r) {
     const a = a0 + i * TAU / n + rand(-0.12, 0.12), d = r + rand(34, 62);
     state.fx.push({ type: 'fan', x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, a, life: 3.4, t: -rand(0, 0.25), look: i, seed: rand(0, 9) });
   }
-  if (state.mode === 'play') state.fx.push({ type: 'say', x: x + Math.cos(a0) * (r + 48), y: y + Math.sin(a0) * (r + 48), text: pick(['That is my son!', 'Ilya! Wear a jacket!', 'He is still single, ladies!']), life: 2.2, t: -0.7 });
+  if (state.mode === 'play') state.fx.push({ type: 'say', x: x + Math.cos(a0) * (r + 48), y: y + Math.sin(a0) * (r + 48), text: pick(['That is my son!', 'Ilya! Wear a scarf!', 'He is still single, ladies!']), life: 2.2, t: -0.7 });
 }
 // Some heroes like to talk. A speech bubble stays above them for a moment. when: an ability (0-3), 'kill', 'fall' or 'back'
 function quip(h, when) {
@@ -619,9 +619,9 @@ function quip(h, when) {
 function cheatCode(h) {
   if (h.def.id !== 'dev' || state.time < (h.cheatAt || 0)) return;
   h.cheatAt = state.time + 20; h.quipAt = state.time + 6;
-  announce('Cheat activated', 'Number VI. Look at the road!', '');
+  announce('Secret chapter', 'Number VI. Look at the road!', '');
   for (const type of ['sunset', 'palms']) state.fx.push({ type, h, x: h.x, y: h.y, life: 8, t: 0 });              // one by one: friends get only the first thing of a push
-  state.fx.push({ type: 'say', h, x: h.x, y: h.y, text: 'I told them: the game needs cows!', life: 3, t: -2.6 });      // he speaks when the big title is gone
+  state.fx.push({ type: 'say', h, x: h.x, y: h.y, text: 'I told them: the book needs cows!', life: 3, t: -2.6 });      // he speaks when the big title is gone
   const n = reducedMotion ? 3 : 9;
   for (let i = 0; i < n; i++) state.fx.push({ type: 'cow', x: h.x - 980 - i * 135 - (i === n - 1 ? 110 : rand(0, 40)), y: h.y, off: rand(-120, 120), v: 430 + rand(-15, 25), life: 7.6, t: 0, bird: i === n - 1, moo: i % 3 === 0, seed: rand(0, 9) });
   sfxAt('bagpipes', h);
@@ -644,7 +644,7 @@ function rewardHeroKill(u, killer) {
     group.forEach((h, i) => {
       earn(h, Math.round((i === 0 ? prize : ASSIST_GOLD) * goldMul(h)));
       if (i === 0) h.kills++; else h.assists++;
-      if (mod(h, 'shell')) { addBuff(h, { id: 'shell', dur: 6, shield: h.maxHp * 0.22 }); fxRing(h.x, h.y, 90, 40, 0.4, '#d8f7ff', 6); }
+      if (mod(h, 'shell')) { addBuff(h, { id: 'shell', dur: 6, shield: h.maxHp * 0.22 }); fxRing(h.x, h.y, 90, 40, 0.4, '#f1e6cc', 6); }
       gainStar(h); gainLove(h);
       if (isPerson(h)) { addFlow(h, i === 0 ? 38 : 22); h.twinCd = i === 0 ? 0 : Math.max(0, h.twinCd - 10); }
       grantXp(h, xp);
@@ -660,8 +660,8 @@ function rewardHeroKill(u, killer) {
     const title = !state.firstKill ? 'First strike' : wiped ? (mine ? 'Enemy team wiped out' : 'Your team is wiped out') : MULTI[Math.min(5, winner.multi)] || STREAKS[winner.streak] || (lost >= 3 ? 'Shutdown' : null);
     state.firstKill = true;
     for (const p of people) forPlayer(p, () => {
-      if (title) announce(title, `${winner === p ? 'You' : heroLabel(winner, true)} defeated ${u === p ? 'you' : heroLabel(u)}${winner === p ? ` · +${prize} credits` : ''}`, mine ? 'good' : 'bad');
-      else if (group.includes(p)) toast(winner === p ? `You defeated ${heroLabel(u)}! +${prize} credits` : `You helped to defeat ${heroLabel(u)}! +${ASSIST_GOLD} credits`, 'good');
+      if (title) announce(title, `${winner === p ? 'You' : heroLabel(winner, true)} defeated ${u === p ? 'you' : heroLabel(u)}${winner === p ? ` · +${prize} dollars` : ''}`, mine ? 'good' : 'bad');
+      else if (group.includes(p)) toast(winner === p ? `You defeated ${heroLabel(u)}! +${prize} dollars` : `You helped to defeat ${heroLabel(u)}! +${ASSIST_GOLD} dollars`, 'good');
       else if (u === p) toast(`${heroLabel(winner, true)} defeated you.`, 'bad');
     });
   } else {
@@ -694,9 +694,9 @@ function grantXp(h, amount) {
   while (h.level < MAX_LEVEL && h.xp >= xpNeed(h.level)) {
     h.xp -= xpNeed(h.level);
     levelUp(h);
-    fxRing(h.x, h.y, 20, 110, 0.6, ACID, 6); fxPillar(h.x, h.y, ACID);
+    fxRing(h.x, h.y, 20, 110, 0.6, BRASS, 6); fxPillar(h.x, h.y, BRASS);
     forPlayer(h, () => {
-      addText(h.x, h.y - h.r - 50, 'Level ' + h.level, ACID, 30, true);
+      addText(h.x, h.y - h.r - 50, 'Level ' + h.level, BRASS, 30, true);
       sfx('level');
       const i = h.def.abilities.findIndex(a => a.unlock === h.level);
       levelNews(h.level);
@@ -733,7 +733,7 @@ function castAbility(h, i, ax, ay) {
     if (h.alive) forPlayer(h, () => {
       if (h.level < ab.unlock) toast(`${ab.name} unlocks at level ${ab.unlock}.`);
       else if (h.cds[i] > 0) toast(`${ab.name} is not ready yet.`);
-      else if (h.mana < ab.mana) toast('Not enough energy.');
+      else if (h.mana < ab.mana) toast('Not enough spirit.');
       sfx('deny');
     });
     return false;
@@ -770,13 +770,13 @@ function useGadget(h, ax, ay) {
 }
 function useStim(h) {
   if (!h.alive || h.stims <= 0 || h.stimCd > 0) {
-    if (h.alive) forPlayer(h, () => { toast(h.stims <= 0 ? 'No stims left. They refill at home.' : `Stim is ready in ${Math.ceil(h.stimCd)} seconds.`); sfx('deny'); });
+    if (h.alive) forPlayer(h, () => { toast(h.stims <= 0 ? 'Your flask is empty. It refills at home.' : `Your flask is ready in ${Math.ceil(h.stimCd)} seconds.`); sfx('deny'); });
     return false;
   }
   h.stims--; h.stimCd = STIM.cd;
   addBuff(h, { id: 'stim', dur: STIM.dur, hot: STIM.heal(h) / STIM.dur });
   h.mana = Math.min(h.maxMana, h.mana + h.maxMana * 0.25);
-  fxRing(h.x, h.y, 60, 20, 0.35, '#6dffb0', 5); sfxAt('stim', h);
+  fxRing(h.x, h.y, 60, 20, 0.35, '#a9d8a0', 5); sfxAt('stim', h);
   return true;
 }
 function strikeTarget(h, ax, ay) {
@@ -1054,7 +1054,7 @@ function heroPassives(h, dt) {
       h.staticT = 0;
       for (const u of state.units.slice()) if (u.alive && u.team !== h.team && isSoft(u) && (u.team !== ROGUE || u.angry) && dist(u, h) < 250 + u.r) {
         dealDamage(h, u, 14 + 3 * h.level, 'proc');
-        state.fx.push({ type: 'bolt', x: h.x, y: h.y, x2: u.x, y2: u.y, life: 0.16, t: 0, color: '#9fb4ff', seed: Math.random() * 1000 });
+        state.fx.push({ type: 'bolt', x: h.x, y: h.y, x2: u.x, y2: u.y, life: 0.16, t: 0, color: '#d8e8c8', seed: Math.random() * 1000 });
       }
     }
   }
@@ -1323,12 +1323,12 @@ function updateAoes(dt) {
       fxRing(a.x, a.y, a.r * 0.3, a.r, 0.4, col, 8);
       if (a.style === 'rockets') { for (let k = 0; k < (a.big ? 6 : 2); k++) { const q = rand(0, TAU), d = rand(0, a.r * 0.75); fxExplode(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, a.big ? 60 : 44, col); } }
       else fxSparks(a.x, a.y, col, a.big ? 34 : 16, a.r * 2.2, 7);
-      if (a.style === 'release') { for (let k = 0; k < 6; k++) { const q = k * TAU / 6, d = a.r * 0.6; fxExplode(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, 54, k % 2 ? '#45f0d0' : '#ff8fa8'); } addText(a.x, a.y - 30, 'Out now!', '#ffe3ea', 52, true); }
+      if (a.style === 'release') { for (let k = 0; k < 6; k++) { const q = k * TAU / 6, d = a.r * 0.6; fxExplode(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, 54, k % 2 ? '#f4ead0' : '#ff9f86'); } addText(a.x, a.y - 30, 'Out now!', '#ffe3ea', 52, true); }
       if (a.style === 'wink') state.fx.push({ type: 'hearts', x: a.x, y: a.y, r: a.r, life: 1.2, t: 0, seed: Math.floor(rand(0, 999)) });
       if (a.style === 'hammer') { state.fx.push({ type: 'hammer', x: a.x, y: a.y, r: a.r * 0.4, life: 1.6, t: 0 }); state.fx.push({ type: 'hearts', x: a.x, y: a.y, r: a.r, life: 1.5, t: 0, seed: Math.floor(rand(0, 999)) }); fxCrack(a.x, a.y, a.r * 0.8); addText(a.x, a.y - a.r * 0.7, 'Bonk!', '#ffe3ea', 56, true); sfxAt('bonk', a); }
       if (a.style === 'haggis') fxDebris(a.x, a.y, 9, '#e89654');
       if (a.style === 'luggage') { fxDebris(a.x, a.y, 14, '#ff8fc8'); fxSmoke(a.x, a.y, 4, 80); }
-      if (a.style === 'quake') { fxCrack(a.x, a.y, a.r * 0.9); fxDebris(a.x, a.y, 16, '#8a90a8'); }
+      if (a.style === 'quake') { fxCrack(a.x, a.y, a.r * 0.9); fxDebris(a.x, a.y, 16, '#a09b92'); }
       state.fx.push({ type: 'flash', x: a.x, y: a.y, r: a.r * 1.2, life: 0.3, t: 0, color: col });
       if (a.big) { state.shake = Math.max(state.shake, Math.abs(a.x - cam.x) < 1000 ? 0.4 : 0); shockwave(a.x, a.y, 0.8); }
       if (a.style !== 'pop') scorch(a.x, a.y, a.r * 0.7);
@@ -1350,7 +1350,7 @@ function updateAoes(dt) {
     if (l.tick <= 0) {
       l.tick += 0.25;
       blast({ src: h, x: l.x, y: l.y, r: l.r * 0.85, dmg: l.dps * 0.25, slow: 0.2, slowDur: 0.4 });
-      fxSparks(l.x, l.y, '#ffe066', 6, 380, 6); fxSmoke(l.x, l.y, 1, 60, true);
+      fxSparks(l.x, l.y, '#f0c860', 6, 380, 6); fxSmoke(l.x, l.y, 1, 60, true);
       if (Math.abs(l.x - cam.x) < 900) state.shake = Math.max(state.shake, 0.14);
     }
   }
@@ -1448,10 +1448,10 @@ function priceOf(h, id) {
 // anywhere: do not check if the hero stands in the shop.
 function buyProblem(h, id, anywhere) {
   const it = ITEMS[id], { price, bag } = priceOf(h, id);
-  if (it.boots && bag.some(o => ITEMS[o].boots)) return 'You can wear only one pair of boots.';
+  if (it.boots && bag.some(o => ITEMS[o].boots)) return 'You can wear only one pair of shoes.';
   if (it.from && bag.includes(id)) return 'You can have only one of each upgrade.';
   if (bag.length >= 6) return 'All 6 slots are full. Sell something first.';
-  if (h.gold < price) return `You need ${Math.ceil(price - h.gold)} more credits.`;
+  if (h.gold < price) return `You need ${Math.ceil(price - h.gold)} more dollars.`;
   if (!anywhere && !canShop(h)) return 'You can buy only at home. Press B to go home.';
   return '';
 }

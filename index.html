@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twin Beacons</title>
-<meta name="description" content="Twin Beacons is a cyberpunk battle-arena game (MOBA) for the browser. Pick one of nine heroes and fight with your Twin, a copy of you that repeats your last 5 seconds. 1v1, 3v3, 5v5, a fast mode and a survival mode.">
-<meta name="theme-color" content="#070913">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070913'/%3E%3Cpath d='M9 4h5v24H9z' fill='%231fe5ff'/%3E%3Cpath d='M18 4h5v24h-5z' fill='%23ff2e7e'/%3E%3C/svg%3E">
+<meta name="description" content="Twin Beacons is an occult-noir battle-arena game (MOBA) for the browser. The place is the Midnight Apple, a New York of the 1930s where magic is real. Pick one of nine heroes and fight with your Twin, a ghost that repeats your last 5 seconds. 1v1, 3v3, 5v5, a fast mode and a survival mode.">
+<meta name="theme-color" content="#0f0c0a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230f0c0a'/%3E%3Cpath d='M9 4h5v24H9z' fill='%23ffb03a'/%3E%3Cpath d='M18 4h5v24h-5z' fill='%23a765ff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Tektur:wght@500;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cabin:wght@400;500;600;700&family=Limelight&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -35,18 +35,18 @@
   </div>
 
   <div class="topRight">
-    <span class="gold" title="Your credits"><i class="coin"></i><b id="gold">0</b></span>
+    <span class="gold" title="Your dollars"><i class="coin"></i><b id="gold">0</b></span>
     <button id="shopBtn" class="btn" type="button">Shop <kbd>P</kbd></button>
     <button id="helpBtn" class="btn" type="button">Keys</button>
     <button id="menuBtn" class="btn" type="button">Menu <kbd>Esc</kbd></button>
   </div>
 
-  <div id="flow" aria-hidden="true"><strong id="flowName">Flow</strong><i></i><span id="flowNote"></span></div>
+  <div id="flow" aria-hidden="true"><strong id="flowName">Swing</strong><i></i><span id="flowNote"></span></div>
   <div id="modRow"></div>
 
   <div id="announce" role="status"><strong></strong><span></span></div>
   <div id="toast" role="status"></div>
-  <div id="deathBanner" hidden><strong>System down</strong><span id="deathText"></span></div>
+  <div id="deathBanner" hidden><strong>Lights out</strong><span id="deathText"></span></div>
 
   <div class="bottombar">
     <div class="face"><div id="portrait"></div><span class="lvl"><b id="level">1</b></span><svg class="xpRing" viewBox="0 0 100 100" aria-hidden="true"><path id="xpFill" d="M8 4H92L96 8V92L92 96H8L4 92V8Z" pathLength="100"/></svg></div>
@@ -91,13 +91,13 @@
   </div>
 </div>
 
-<div id="offer" hidden><h2>Choose a mod</h2><p>It stays with you until the end of the match. Press 1, 2 or 3.</p><div id="offerCards"></div></div>
+<div id="offer" hidden><h2>Sign a pact</h2><p>It stays with you until the end of the match. Press 1, 2 or 3.</p><div id="offerCards"></div></div>
 
 <div id="versus" class="cover" hidden></div>
 
 <section id="startScreen" class="screen">
   <header class="menuTop">
-    <div class="logo"><h1 class="glitch" data-text="Twin Beacons">Twin Beacons</h1><p>Two crews, one city, and a Twin who does everything you did. Break the enemy Beacon.</p></div>
+    <div class="logo"><h1 class="doubled" data-text="Twin Beacons">Twin Beacons</h1><p>New York, 1938. They call it the Midnight Apple. Two gangs, one long night, and a ghost Twin who does everything you did. Break the enemy Beacon.</p></div>
     <div class="menuTools">
       <button id="careerBtn" class="rep" type="button"></button>
       <button id="controlBtn" class="btn" type="button"></button>
@@ -115,15 +115,15 @@
         <div class="invite"><input id="nickInput" type="text" maxlength="12" autocomplete="off" placeholder="Your name" aria-label="Your name"><button id="leaveRoomBtn" class="btn" type="button">Leave room</button></div>
       </div>
       <h2>Enemy skill</h2><div class="pills" id="diffPick" role="radiogroup" aria-label="Enemy skill"></div><p class="small" id="diffNote"></p>
-      <h2>Gadget <kbd id="gadgetKey">D</kbd></h2><div class="pills icons" id="gadgetPick" role="radiogroup" aria-label="Gadget"></div><p class="small" id="gadgetNote"></p>
-      <h2>Paint job</h2><div class="pills swatches" id="paintPick" role="radiogroup" aria-label="Paint job"></div><p class="small" id="paintNote"></p>
+      <h2>Relic <kbd id="gadgetKey">D</kbd></h2><div class="pills icons" id="gadgetPick" role="radiogroup" aria-label="Relic"></div><p class="small" id="gadgetNote"></p>
+      <h2>Outfit</h2><div class="pills swatches" id="paintPick" role="radiogroup" aria-label="Outfit"></div><p class="small" id="paintNote"></p>
     </div>
     <div class="stage" id="stage"></div>
     <div class="dossier" id="dossier"></div>
   </div>
   <footer class="menuBottom">
     <div class="heroStrip" id="heroPick" role="radiogroup" aria-label="Your hero"></div>
-    <div class="startCol"><button id="friendsBtn" class="btn wide" type="button">Play with friends</button><button id="startBtn" class="primary big" type="button">Start battle</button></div>
+    <div class="startCol"><button id="friendsBtn" class="btn wide" type="button">Play with friends</button><button id="startBtn" class="primary big" type="button">Start the night</button></div>
   </footer>
 </section>
 
@@ -131,7 +131,7 @@
   <div class="endGrid">
     <div class="endLeft">
       <p class="small" id="endEyebrow"></p>
-      <h1 id="endTitle" class="glitch" data-text="Victory">Victory</h1>
+      <h1 id="endTitle" class="doubled" data-text="Victory">Victory</h1>
       <p class="lede" id="endLede"></p>
       <div id="endTable"></div>
       <div class="row"><button id="againBtn" class="primary" type="button">Play again</button><button id="menuBackBtn" class="btn wide" type="button">Change hero</button></div>
