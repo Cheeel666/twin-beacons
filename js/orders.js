@@ -61,7 +61,7 @@ const ORDERS = {
     if (Object.hasOwn(ITEMS, id) && buyItem(h, id)) forPlayer(h, () => { sfx('buy'); toast(`You bought ${ITEMS[id].name}.`, 'good'); });
   },
   sell(h, slot, id) {
-    if (h.items[slot] === id && sellItem(h, slot)) forPlayer(h, () => { sfx('coin'); toast(`You sold ${ITEMS[id].name} for ${sellPrice(id)} credits.`); });
+    if (h.items[slot] === id && sellItem(h, slot)) forPlayer(h, () => { sfx('coin'); toast(`You sold ${ITEMS[id].name} for ${sellPrice(id)} dollars.`); });
   },
 };
 const WHEN_DEAD = ['buy', 'sell', 'mod'];

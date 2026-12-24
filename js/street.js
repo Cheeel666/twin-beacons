@@ -1,6 +1,6 @@
 'use strict';
 /* =====================================================================
-   Street rules: mods, Flow, the Night Express, the Night Shift
+   Street rules: pacts (mods), Swing (flow), the Night Express, the Night Shift
    ===================================================================== */
 const mod = (h, id) => !!h && !!h.mods && h.mods.includes(id);
 
@@ -54,13 +54,13 @@ function modAttack(h, tgt) {
 }
 function modCast(h, i) {
   if (mod(h, 'zapper')) chainLightning(h, h, null, 24 + 7 * h.level, 3, 1, 'proc');
-  if (mod(h, 'reload') && Math.random() < 0.25) { h.cds[i] = Math.min(h.cds[i], 0.5); forPlayer(h, () => addText(h.x, h.y - h.r - 50, 'Free!', '#8dffcf', 28, true)); }
+  if (mod(h, 'reload') && Math.random() < 0.25) { h.cds[i] = Math.min(h.cds[i], 0.5); forPlayer(h, () => addText(h.x, h.y - h.r - 50, 'Free!', '#b9e6da', 28, true)); }
 }
 function modLastHit(h, u) {
   if (mod(h, 'chain')) spawnAoe({ src: h, x: u.x, y: u.y, r: 135, delay: 0.13, dmg: 32 + 10 * h.level, color: '255,138,46', style: 'pop' });
   if (mod(h, 'loot') && Math.random() < 0.13) state.powers.push({ x: u.x, y: u.y, type: pick(Object.keys(POWERS)), once: true, born: state.time, until: state.time + 14, at: Infinity });
 }
-// Mod "Light Trail": a list of short lines. Enemies who stand on one get hurt.
+// Pact "Ghost Trail": a list of short lines. Enemies who stand on one get hurt.
 function layTrails() {
   const t = state.time, list = state.trails;
   for (const h of state.heroes) {
@@ -98,7 +98,7 @@ function addFlow(h, v) {
   const rank = FLOW.reduce((n, r, i) => (f.v >= r.at ? i : n), 0);
   if (rank > f.rank) { f.rank = rank; forPlayer(h, () => rankUp(rank)); }
 }
-function rankUp(rank) { sfx('rank' + rank); if (rank === 4) { setFlag('unreal'); say('Unreal'); } }
+function rankUp(rank) { sfx('rank' + rank); if (rank === 4) { setFlag('unreal'); say('Possessed'); } }
 function flowHit(h, type) {
   const f = h.flow;
   if (type === 'dot' || type === 'proc' || state.time - f.hitAt < 0.18) return;
@@ -200,7 +200,7 @@ function updateNight(dt) {
   const b = state.struct[DAWN].beacon, prize = 70 + 22 * n.wave;
   b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.06);
   for (const h of state.heroes) if (h.team === DAWN) { earn(h, prize); if (n.wave % 2 || n.wave < 3) giveModPick(h); }
-  announce(`Wave ${n.wave} cleared`, `+${prize} credits. Your Beacon repairs itself a little`, 'good');
+  announce(`Wave ${n.wave} cleared`, `+${prize} dollars. Your Beacon repairs itself a little`, 'good');
 }
 function nightSpawn(type, wave) {
   const x = NIGHT.spawnX + rand(0, 160), off = rand(-95, 95), k = NIGHT.grow(wave) * (NIGHT_SKILL[state.diff] || 1) * (state.size > 1 ? NIGHT.tough : 1), c = makeCreep(type, DUSK, x, laneY(x) + off, off);

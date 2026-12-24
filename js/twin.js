@@ -125,16 +125,16 @@ function swapTwin(h, u) {
   sfxAt('swap', h);
   return true;
 }
-// Mod "Backup File": jump back to the place of 5 seconds ago.
+// Mod "Borrowed Time": jump back to the place of 5 seconds ago.
 function restoreBackup(h) {
   const f = h.tape.f[0] || h, p = freeSpot(f.x, f.y, 26);
   h.backupAt = state.time; h.hp = h.maxHp * 0.35;
-  fxGhost(h, true); fxBeam(h.x, h.y, p.x, p.y, '#8dffcf', 12, 0.5);
+  fxGhost(h, true); fxBeam(h.x, h.y, p.x, p.y, '#b9e6da', 12, 0.5);
   h.x = h.px = p.x; h.y = h.py = p.y; h.nav = null; h.dash = null; h.moveTarget = null; h.attackTarget = null;
   for (const b of h.buffs) if (b.stun || b.slow || b.dot) b.t = 0;
   addBuff(h, { id: 'restart', dur: 0.8, immune: true });
-  fxRing(p.x, p.y, 10, 200, 0.6, '#8dffcf', 10); shockwave(p.x, p.y, 0.8); sfxAt('revive', h);
-  forPlayer(h, () => { toast('Backup File: you jumped back in time.', 'good'); slowTime(0.4); });
+  fxRing(p.x, p.y, 10, 200, 0.6, '#b9e6da', 10); shockwave(p.x, p.y, 0.8); sfxAt('revive', h);
+  forPlayer(h, () => { toast('Borrowed Time: you jumped back in time.', 'good'); slowTime(0.4); });
 }
 
 /* ---------- close calls: a dash, a jump or a swap in the last moment ---------- */
@@ -152,7 +152,7 @@ function dodgeCheck(h) {
   f.closeAt = state.time; f.closeCalls++;
   h.twinCd = Math.max(0, h.twinCd - 6);
   addFlow(h, 20);
-  forPlayer(h, () => { slowTime(0.45); kick(0.06, 0); addText(h.x, h.y - h.r - 64, 'Close call!', '#8dffcf', 32, true); sfx('close'); if (f.closeCalls >= 5) setFlag('dodge'); });
+  forPlayer(h, () => { slowTime(0.45); kick(0.06, 0); addText(h.x, h.y - h.r - 64, 'Close call!', '#b9e6da', 32, true); sfx('close'); if (f.closeCalls >= 5) setFlag('dodge'); });
 }
 
 /* ---------- how bots use it ---------- */

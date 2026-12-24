@@ -21,9 +21,10 @@ function initAudio() {
     const len = Math.floor(c.sampleRate * 1.7), ir = c.createBuffer(2, len, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
     audio.room = c.createConvolver(); audio.room.buffer = ir; const wet = c.createGain(); wet.gain.value = 0.32; audio.room.connect(wet); wet.connect(audio.master);
+    audio.hall = c.createConvolver(); audio.hall.buffer = ir; const wet2 = c.createGain(); wet2.gain.value = 0.3; audio.hall.connect(wet2); wet2.connect(audio.duck);      // a smoky club, only for the music
     audio.layers = {};
     for (const k of ['pad', 'bass', 'drums', 'arp', 'lead']) { const g = c.createGain(); g.gain.value = 0; g.connect(k === 'drums' ? audio.music : audio.duck); audio.layers[k] = g; }
-    const delay = c.createDelay(1), fb = c.createGain(), send = c.createGain(); delay.delayTime.value = 60 / BPM * 0.75; fb.gain.value = 0.38; send.gain.value = 0.4; audio.layers.arp.connect(send); audio.layers.lead.connect(send); send.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(audio.duck);
+    const delay = c.createDelay(1.5), fb = c.createGain(), send = c.createGain(); delay.delayTime.value = 60 / BPM * 2 / 3; fb.gain.value = 0.26; send.gain.value = 0.26; for (const k of ['pad', 'arp', 'lead', 'drums']) { const w = c.createGain(); w.gain.value = k === 'drums' ? 0.12 : 0.55; audio.layers[k].connect(w); w.connect(audio.hall); } audio.layers.arp.connect(send); audio.layers.lead.connect(send); send.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(audio.duck);
     audio.step = 0; audio.next = c.currentTime + 0.1;
     setInterval(musicTick, 40);
     applyVolume();
@@ -59,7 +60,12 @@ function hiss(dur, vol, freq, to, delay, o = {}) {
 }
 const boomSound = k => { tone(120, 0.5 * k, 'sine', 0.75, 30, 0, { wet: 0.4 }); tone(70, 0.4 * k, 'square', 0.2, 28, 0, { lp: 400 }); hiss(0.5 * k, 0.5, 1800, 120, 0, { type: 'lowpass', wet: 0.6 }); };
 const NOTES = [62, 65, 67, 69, 72, 74, 77, 79, 81, 84, 86, 89, 91];      // D minor, the same key as the music
-const rankSound = n => [0, 3, 7, 12].slice(0, n + 1).forEach((q, i) => tone(hz(62 + n * 2 + q), 0.34, 'sawtooth', 0.13, null, i * 0.045, { lp: 3600, lpTo: 1200, wet: 0.6 }));
+const rankSound = n => [0, 3, 7, 12].slice(0, n + 1).forEach((q, i) => brass(hz(62 + n * 2 + q), 0.4, 0.13, i * 0.05));
+// A bell: a few pure tones that do not fit together perfectly. Big ones are low and long.
+const bell = (f, dur, vol, delay = 0) => [[1, 1], [2, 0.6], [2.76, 0.42], [5.4, 0.2]].forEach(([k, v]) => tone(f * k, dur / Math.sqrt(k), 'sine', vol * v, null, delay, { wet: 0.8 }));
+// A vibraphone (metal bars that sing) and a short brass note, like in a jazz band.
+const vibes = (f, dur, vol, delay = 0) => { tone(f, dur, 'sine', vol, null, delay, { wet: 0.5 }); tone(f * 4, dur * 0.3, 'sine', vol * 0.35, null, delay, { wet: 0.5 }); };
+function brass(f, dur, vol, delay = 0) { tone(f * 0.97, dur, 'sawtooth', vol, f, delay, { lp: 700, lpTo: 2400, q: 1.5, attack: 0.03, wet: 0.5 }); }
 // Bagpipes: long notes without a pause, and two low notes under them. An old Scottish melody: [note, length in eighths]
 const PIPE_TUNE = [[62, 2], [62, 1.5], [64, .5], [66, 1.5], [62, .5], [66, 1.5], [69, .5], [74, 2], [74, 1.5], [73, .5], [74, 1.5], [69, .5], [66, 1.5], [62, .5], [67, 2], [71, 1.5], [67, .5], [66, 2], [69, 1.5], [66, .5], [64, 1.5], [66, .5], [64, 1.5], [62, .5], [62, 3]];
 function pipe(note, at, dur, vol) {
@@ -69,14 +75,14 @@ function pipe(note, at, dur, vol) {
   s.connect(f); f.connect(g); s.start(t); s.stop(t + dur + 0.05);
 }
 const SFX = {
-  shoot: () => { tone(880, 0.09, 'square', 0.12, 220, 0, { lp: 3000 }); hiss(0.05, 0.1, 4000); },
+  shoot: () => { hiss(0.09, 0.3, 2600, 500, 0, { type: 'lowpass', wet: 0.2 }); tone(210, 0.08, 'sine', 0.3, 70); },
   bow: () => { tone(1300, 0.1, 'sawtooth', 0.1, 260, 0, { lp: 3800 }); hiss(0.07, 0.14, 5200, 1800); },
-  pew: () => tone(1500, 0.06, 'square', 0.05, 500, 0, { lp: 3500 }),
+  pew: () => { tone(980, 0.1, 'sine', 0.07, 430); hiss(0.05, 0.05, 2600, 1200); },
   hit: () => { hiss(0.08, 0.32, 900, 300, 0, { type: 'lowpass' }); tone(180, 0.09, 'square', 0.2, 60, 0, { lp: 900 }); },
   slice: () => { hiss(0.13, 0.26, 2600, 7600, 0, { q: 2.5 }); tone(2400, 0.08, 'triangle', 0.05, 900); },
   crit: () => { hiss(0.14, 0.4, 3000, 600); tone(320, 0.16, 'square', 0.24, 60, 0, { lp: 1600 }); tone(1900, 0.09, 'triangle', 0.12, 700); },
-  rail: () => { tone(2200, 0.22, 'sawtooth', 0.16, 140, 0, { lp: 5000, lpTo: 400, wet: 0.4 }); hiss(0.16, 0.22, 6000, 900); },
-  cast: () => { tone(300, 0.24, 'sawtooth', 0.14, 1100, 0, { lp: 1400, lpTo: 4200, wet: 0.4 }); tone(600, 0.2, 'triangle', 0.1, 1500, 0.03); },
+  rail: () => { hiss(0.3, 0.42, 3400, 260, 0, { type: 'lowpass', wet: 0.5 }); tone(160, 0.2, 'sine', 0.5, 45); tone(1900, 0.2, 'triangle', 0.09, 700, 0, { wet: 0.5 }); },
+  cast: () => { tone(330, 0.3, 'triangle', 0.16, 660, 0, { attack: 0.05, wet: 0.6 }); tone(495, 0.3, 'sine', 0.12, 990, 0.04, { attack: 0.05, wet: 0.6 }); hiss(0.24, 0.1, 900, 3400, 0, { attack: 0.08 }); },
   charge: () => { tone(90, 0.7, 'sawtooth', 0.2, 520, 0, { lp: 500, lpTo: 3200, attack: 0.3, wet: 0.4 }); },
   throw: () => { hiss(0.16, 0.2, 900, 2600); tone(420, 0.12, 'square', 0.07, 760, 0, { lp: 1800 }); },
   dash: () => hiss(0.24, 0.42, 700, 4200, 0, { q: 1.4, wet: 0.3 }),
@@ -101,29 +107,29 @@ const SFX = {
   build: () => { [500, 700, 950].forEach((f, i) => tone(f, 0.07, 'square', 0.1, null, i * 0.07, { lp: 2600 })); hiss(0.1, 0.2, 2500, null, 0.2); },
   boom: () => boomSound(0.7), boom2: () => { boomSound(1.5); hiss(1.5, 0.3, 500, 60, 0.1, { type: 'lowpass', wet: 0.9 }); }, stomp: () => { tone(90, 0.24, 'sine', 0.55, 32); hiss(0.14, 0.3, 600, 150, 0, { type: 'lowpass' }); },
   pop: () => { hiss(0.13, 0.16, 1500, 280); tone(300, 0.1, 'square', 0.07, 70, 0, { lp: 1200 }); },
-  tower: () => { tone(420, 0.2, 'sawtooth', 0.17, 75, 0, { lp: 2400, wet: 0.3 }); hiss(0.1, 0.18, 2200, 500); },
+  tower: () => { tone(520, 0.24, 'triangle', 0.2, 110, 0, { wet: 0.5 }); hiss(0.14, 0.2, 1900, 400); },
   hurt: () => { tone(150, 0.12, 'square', 0.16, 70, 0, { lp: 700 }); },
-  coin: () => { tone(1320, 0.07, 'square', 0.07, null, 0, { lp: 5000 }); tone(1980, 0.13, 'square', 0.07, null, 0.055, { lp: 5000 }); },
-  buy: () => { [880, 1175, 1760].forEach((f, i) => tone(f, 0.12, 'square', 0.08, null, i * 0.06, { lp: 4500, wet: 0.2 })); }, click: () => tone(1100, 0.035, 'square', 0.07, 700, 0, { lp: 3000 }), hoverTick: () => tone(1700, 0.02, 'square', 0.025),
-  deny: () => { tone(170, 0.09, 'square', 0.12, null, 0, { lp: 900 }); tone(130, 0.13, 'square', 0.12, null, 0.09, { lp: 900 }); },
-  level: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.24, 'sawtooth', 0.12, null, i * 0.07, { lp: 3200, wet: 0.5 })),
-  power: () => [392, 587, 784, 1175].forEach((f, i) => tone(f, 0.16, 'square', 0.09, null, i * 0.045, { lp: 3400, wet: 0.4 })),
-  stim: () => { hiss(0.14, 0.26, 3800, 900); tone(520, 0.3, 'triangle', 0.16, 1040, 0.08); }, gadget: () => { tone(200, 0.2, 'sawtooth', 0.18, 1500, 0, { lp: 4000, wet: 0.5 }); hiss(0.18, 0.2, 1500, 6000); },
-  kill: () => { boomSound(0.5); [392, 523, 784].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.15, null, 0.06 + i * 0.08, { lp: 3600, wet: 0.6 })); },
-  lose: () => { tone(294, 0.4, 'sawtooth', 0.17, 147, 0, { lp: 1600, wet: 0.6 }); tone(147, 0.8, 'sawtooth', 0.17, 60, 0.22, { lp: 1200, lpTo: 200, wet: 0.6 }); }, revive: () => { tone(80, 0.5, 'sine', 0.5, 320); tone(523, 0.5, 'triangle', 0.18, 1047, 0.12, { wet: 0.7 }); }, recall: () => tone(240, 0.5, 'sine', 0.2, 960, 0, { wet: 0.7 }),
-  alarm: () => { for (let i = 0; i < 3; i++) { tone(587, 0.2, 'square', 0.12, null, i * 0.42, { lp: 1900, wet: 0.5 }); tone(440, 0.2, 'square', 0.12, null, i * 0.42 + 0.21, { lp: 1900, wet: 0.5 }); } },
-  powerdown: () => { tone(420, 1.6, 'sawtooth', 0.26, 28, 0, { lp: 2600, lpTo: 90, wet: 0.6 }); hiss(0.4, 0.3, 3000, 200); }, powerup: () => tone(50, 0.9, 'sawtooth', 0.2, 440, 0, { lp: 200, lpTo: 3200, attack: 0.2, wet: 0.5 }),
-  announce: () => { tone(98, 0.7, 'sawtooth', 0.26, 96, 0, { lp: 1800, lpTo: 200, wet: 0.7 }); tone(147, 0.7, 'sawtooth', 0.18, 146, 0, { lp: 1800, lpTo: 200, wet: 0.7 }); hiss(0.3, 0.2, 7000, 900); },
-  // the Twin: a tape that runs backward, then a snap
-  twin: () => { tone(110, 0.42, 'sawtooth', 0.2, 1400, 0, { lp: 700, lpTo: 6000, attack: 0.3, wet: 0.5 }); hiss(0.4, 0.24, 500, 7000, 0, { attack: 0.34, q: 2 }); tone(1760, 0.3, 'triangle', 0.14, 880, 0.4, { wet: 0.8 }); tone(2637, 0.3, 'triangle', 0.1, 1318, 0.44, { wet: 0.8 }); },
-  swap: () => { tone(1900, 0.16, 'sawtooth', 0.16, 190, 0, { lp: 5000, wet: 0.5 }); tone(190, 0.2, 'square', 0.16, 1500, 0.05, { lp: 3000, wet: 0.5 }); hiss(0.18, 0.3, 7000, 900, 0, { q: 2 }); },
-  close: () => { hiss(0.5, 0.36, 9000, 300, 0, { q: 1.5, wet: 0.8 }); tone(70, 0.6, 'sine', 0.6, 36); tone(1175, 0.5, 'triangle', 0.14, 1180, 0.06, { wet: 0.9 }); },
+  coin: () => { tone(2637, 0.09, 'sine', 0.09); tone(3520, 0.24, 'sine', 0.08, null, 0.05, { wet: 0.2 }); },
+  buy: () => { hiss(0.04, 0.26, 2400); hiss(0.05, 0.24, 1500, null, 0.07); bell(2093, 0.7, 0.09, 0.13); }, click: () => { hiss(0.025, 0.24, 2900, 1500); tone(240, 0.03, 'triangle', 0.12, 120); }, hoverTick: () => hiss(0.014, 0.08, 3800),
+  deny: () => { tone(147, 0.16, 'triangle', 0.22, null, 0, { wet: 0.2 }); tone(139, 0.24, 'triangle', 0.22, null, 0.1, { wet: 0.2 }); },
+  level: () => [587, 698, 880, 988, 1175].forEach((f, i) => vibes(f, 0.6, 0.14, i * 0.07)),
+  power: () => [440, 587, 698, 880].forEach((f, i) => vibes(f, 0.4, 0.13, i * 0.05)),
+  stim: () => { hiss(0.05, 0.3, 2600, 900); tone(420, 0.09, 'sine', 0.2, 620, 0.09); tone(380, 0.09, 'sine', 0.2, 580, 0.21); tone(620, 0.3, 'triangle', 0.1, 930, 0.32, { wet: 0.4 }); }, gadget: () => { bell(784, 0.7, 0.12); hiss(0.22, 0.14, 1200, 5200, 0, { attack: 0.06, wet: 0.4 }); },
+  kill: () => { boomSound(0.5); [294, 349, 440, 587].forEach(f => brass(f, 0.42, 0.09, 0.06)); },
+  lose: () => { [294, 277, 262, 247].forEach((f, i) => brass(f, i === 3 ? 1 : 0.3, 0.15, i * 0.26)); }, revive: () => { tone(80, 0.5, 'sine', 0.5, 320); tone(523, 0.5, 'triangle', 0.18, 1047, 0.12, { wet: 0.7 }); }, recall: () => tone(240, 0.5, 'sine', 0.2, 960, 0, { wet: 0.7 }),
+  alarm: () => { for (let i = 0; i < 3; i++) bell(i % 2 ? 392 : 440, 1.1, 0.13, i * 0.42); },
+  powerdown: () => { tone(330, 1.6, 'triangle', 0.3, 30, 0, { wet: 0.6 }); hiss(0.5, 0.26, 2400, 200); bell(98, 3, 0.22, 0.15); }, powerup: () => tone(50, 0.9, 'sawtooth', 0.2, 440, 0, { lp: 200, lpTo: 3200, attack: 0.2, wet: 0.5 }),
+  announce: () => { bell(110, 2.4, 0.24); tone(73, 1, 'triangle', 0.24, 72, 0, { wet: 0.7 }); },
+  // the Twin: a cold breath, then a small bell
+  twin: () => { tone(220, 0.5, 'sine', 0.2, 880, 0, { attack: 0.2, wet: 0.8 }); tone(224, 0.5, 'sine', 0.16, 900, 0.03, { attack: 0.2, wet: 0.8 }); hiss(0.5, 0.2, 500, 3800, 0, { attack: 0.34, q: 2, wet: 0.6 }); vibes(1175, 0.6, 0.12, 0.42); },
+  swap: () => { tone(1200, 0.24, 'sine', 0.2, 240, 0, { wet: 0.7 }); tone(240, 0.28, 'sine', 0.2, 1200, 0.06, { wet: 0.7 }); hiss(0.22, 0.3, 4200, 700, 0, { q: 2, wet: 0.4 }); },
+  close: () => { hiss(0.5, 0.32, 6000, 300, 0, { q: 1.5, wet: 0.8 }); tone(70, 0.6, 'sine', 0.6, 36); vibes(1175, 0.7, 0.13, 0.06); },
   // last hits play a melody that goes up while the chain goes on
-  note: n => { const f = hz(NOTES[Math.min(NOTES.length - 1, (n || 1) - 1)]); tone(f, 0.22, 'square', 0.075, null, 0, { lp: 4800, wet: 0.35 }); tone(f * 2, 0.16, 'triangle', 0.08, null, 0.02, { wet: 0.4 }); if (n > 4) tone(f * 1.5, 0.2, 'triangle', 0.05, null, 0.05, { wet: 0.5 }); },
+  note: n => { const f = hz(NOTES[Math.min(NOTES.length - 1, (n || 1) - 1)]); vibes(f, 0.42, 0.16); if (n > 4) vibes(f * 1.5, 0.34, 0.07, 0.05); },
   rank1: () => rankSound(1), rank2: () => rankSound(2), rank3: () => rankSound(3), rank4: () => { rankSound(4); hiss(1, 0.24, 9000, 2000, 0, { wet: 0.9 }); },
-  mod: () => [294, 440, 587, 880, 1175].forEach((f, i) => tone(f, 0.32, 'sawtooth', 0.11, null, i * 0.05, { lp: 3800, wet: 0.7 })),
-  offer: () => { tone(220, 0.7, 'sawtooth', 0.16, 440, 0, { lp: 500, lpTo: 3000, attack: 0.2, wet: 0.7 }); tone(880, 0.5, 'triangle', 0.1, 1760, 0.1, { wet: 0.8 }); },
-  myKill: () => { boomSound(1.1); if (audio.duck) { const t = audio.ctx.currentTime; audio.duck.gain.cancelScheduledValues(t); audio.duck.gain.setValueAtTime(0.08, t); audio.duck.gain.linearRampToValueAtTime(1, t + 1.1); } [294, 440, 587, 880].forEach((f, i) => tone(f, 0.55, 'sawtooth', 0.15, null, 0.05 + i * 0.05, { lp: 4200, lpTo: 900, wet: 0.8 })); },
+  mod: () => { [294, 349, 440, 554].forEach(f => brass(f, 0.7, 0.07)); vibes(1175, 0.9, 0.1, 0.1); },
+  offer: () => { tone(440, 0.9, 'sine', 0.16, 880, 0, { attack: 0.25, wet: 0.9 }); tone(446, 0.9, 'sine', 0.12, 874, 0.04, { attack: 0.25, wet: 0.9 }); bell(220, 1.4, 0.1, 0.1); },
+  myKill: () => { boomSound(1.1); if (audio.duck) { const t = audio.ctx.currentTime; audio.duck.gain.cancelScheduledValues(t); audio.duck.gain.setValueAtTime(0.08, t); audio.duck.gain.linearRampToValueAtTime(1, t + 1.1); } [294, 349, 440, 587, 698].forEach((f, i) => brass(f, 0.75, 0.1, 0.05 + i * 0.03)); },
   honk: () => { for (const d of [0, 0.17]) { tone(392, 0.15, 'square', 0.13, null, d, { lp: 2200 }); tone(494, 0.15, 'square', 0.13, null, d, { lp: 2200 }); } hiss(0.35, 0.26, 500, 1900, 0, { wet: 0.2 }); },
   soda: () => { hiss(0.05, 0.4, 3200, 6000); hiss(0.5, 0.2, 7000, 4000, 0.06); tone(330, 0.14, 'triangle', 0.16, 660, 0.12); tone(440, 0.16, 'triangle', 0.16, 880, 0.24); },
   splat: () => { hiss(0.2, 0.5, 900, 160, 0, { type: 'lowpass', wet: 0.2 }); tone(210, 0.16, 'sine', 0.45, 60); tone(700, 0.07, 'triangle', 0.1, 240, 0.03); },
@@ -134,9 +140,9 @@ const SFX = {
     const t = audio.ctx.currentTime, g = audio.music.gain; g.setTargetAtTime(settings.music * 0.06, t, 0.1); g.setTargetAtTime(settings.music * 0.55, t + at, 0.4);        // the music waits
     tone(130, 0.7, 'sawtooth', 0.22, 92, 0.9, { lp: 700, attack: 0.12 }); tone(116, 0.8, 'sawtooth', 0.22, 80, 2.6, { lp: 650, attack: 0.12 });      // moo
   },
-  tick: () => tone(1320, 0.05, 'square', 0.09, null, 0, { lp: 4000 }),
+  tick: () => { hiss(0.02, 0.3, 3200, 2000); tone(820, 0.03, 'triangle', 0.1); },
   bell: () => { for (let i = 0; i < 9; i++) tone(i % 2 ? 1108 : 1396, 0.2, 'triangle', 0.17, null, i * 0.36, { wet: 0.5 }); },
-  train: () => { hiss(1.5, 0.75, 260, 1500, 0, { type: 'lowpass', attack: 0.35, wet: 0.5 }); tone(52, 1.5, 'sawtooth', 0.42, 40, 0, { lp: 420, attack: 0.3 }); for (let i = 0; i < 7; i++) hiss(0.07, 0.35, 700, 200, 0.3 + i * 0.13, { type: 'lowpass' }); tone(466, 0.9, 'sawtooth', 0.12, 370, 0, { lp: 1600, attack: 0.05, wet: 0.7 }); tone(587, 0.9, 'sawtooth', 0.1, 466, 0, { lp: 1600, attack: 0.05, wet: 0.7 }); },
+  train: () => { hiss(1.5, 0.75, 260, 1500, 0, { type: 'lowpass', attack: 0.35, wet: 0.5 }); tone(52, 1.5, 'sawtooth', 0.42, 40, 0, { lp: 420, attack: 0.3 }); for (let i = 0; i < 7; i++) hiss(0.07, 0.35, 700, 200, 0.3 + i * 0.13, { type: 'lowpass' }); for (const f of [440, 554, 659, 831]) tone(f * 0.94, 1.1, 'triangle', 0.1, f, 0, { attack: 0.12, wet: 0.9 }); hiss(1.1, 0.12, 2600, 2200, 0, { attack: 0.1 });  /* the steam whistle */ },
   trainHit: () => { boomSound(0.9); hiss(0.2, 0.5, 4000, 500); },
   thunder: () => { hiss(2.6, 0.34, 340, 50, 0, { type: 'lowpass', attack: 0.06, wet: 1 }); tone(46, 1.6, 'sine', 0.3, 28, 0.05, { wet: 0.6 }); },
   win: () => [[392, 0], [494, 0.14], [587, 0.28], [784, 0.42], [988, 0.62]].forEach(([f, d]) => { tone(f, 0.9, 'sawtooth', 0.14, null, d, { lp: 3600, wet: 0.8 }); tone(f / 2, 0.9, 'triangle', 0.14, null, d); }),
@@ -183,43 +189,52 @@ function beat() {
 }
 
 /* =====================================================================
-   Music: five layers in D minor. More layers play when the match gets hot.
+   Music: a small jazz band in D minor. More players join when the match gets hot.
+   pad: singing saw, bass: double bass, drums: brushes, arp: vibraphone and piano, lead: trumpet
    ===================================================================== */
-const BPM = 102;
-const CHORDS = [[38, 'm'], [38, 'm'], [34, 'M'], [36, 'M'], [38, 'm'], [41, 'M'], [31, 'm'], [33, 'M']];     // Dm Dm Bb C | Dm F Gm A
+const BPM = 112;
+const CHORDS = [[38, [0, 3, 7, 9]], [38, [0, 3, 7, 9]], [43, [0, 3, 7, 10]], [33, [0, 4, 7, 10]], [38, [0, 3, 7, 9]], [34, [0, 4, 7, 10]], [40, [0, 3, 6, 10]], [33, [0, 4, 7, 10]]];     // Dm6 Dm6 Gm7 A7 | Dm6 Bb7 Em7b5 A7
 const hz = n => 440 * Math.pow(2, (n - 69) / 12);
 const music = { mood: 0 };        // 0 menu, 1 calm, 2 fight, 3 very hot
-const MOODS = [{ pad: 0.5, bass: 0.12, drums: 0, arp: 0.32, lead: 0 }, { pad: 0.42, bass: 0.5, drums: 0.36, arp: 0.2, lead: 0 }, { pad: 0.3, bass: 0.72, drums: 0.82, arp: 0.36, lead: 0.12 }, { pad: 0.34, bass: 0.82, drums: 1, arp: 0.42, lead: 0.36 }];
-function voice(layer, freq, t, dur, type, vol, lp, lpTo, detune) {
-  const c = audio.ctx, s = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
-  s.type = type; s.frequency.value = freq; if (detune) s.detune.value = detune; f.type = 'lowpass'; f.Q.value = 5; f.frequency.setValueAtTime(lp, t); f.frequency.exponentialRampToValueAtTime(lpTo || lp, t + dur);
-  const a = layer === 'pad' ? dur * 0.3 : 0.006; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + a); g.gain.setValueAtTime(vol, t + Math.max(a, dur * 0.4)); g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
-  s.connect(f); f.connect(g); g.connect(audio.layers[layer]); s.start(t); s.stop(t + dur + 0.03);
+const MOODS = [{ pad: 0.34, bass: 0.6, drums: 0.4, arp: 0.42, lead: 0.42 }, { pad: 0.3, bass: 0.66, drums: 0.5, arp: 0.34, lead: 0.12 }, { pad: 0.22, bass: 0.82, drums: 0.85, arp: 0.44, lead: 0.4 }, { pad: 0.26, bass: 0.9, drums: 1, arp: 0.5, lead: 0.62 }];
+// One note of the band. o: type, attack, lp (how bright), shake (how much the note moves up and down), q
+function play(layer, freq, t, dur, vol, o = {}) {
+  const c = audio.ctx, s = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), a = o.attack || 0.006;
+  s.type = o.type || 'triangle'; s.frequency.setValueAtTime(freq * (o.bend || 1), t); if (o.bend) s.frequency.exponentialRampToValueAtTime(freq, t + 0.09);
+  if (o.shake) { const l = c.createOscillator(), d = c.createGain(); l.frequency.value = 5.4; d.gain.setValueAtTime(0, t); d.gain.linearRampToValueAtTime(freq * o.shake, t + dur * 0.6); l.connect(d); d.connect(s.frequency); l.start(t); l.stop(t + dur + 0.05); }
+  f.type = o.filter || 'lowpass'; f.frequency.value = o.lp || 2400; f.Q.value = o.q || 0.7;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + a); if (o.hold) g.gain.setValueAtTime(vol, t + Math.max(a, dur * o.hold)); g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+  s.connect(f); f.connect(g); g.connect(audio.layers[layer]); s.start(t); s.stop(t + dur + 0.05);
 }
 function drum(kind, t, vol) {
   const c = audio.ctx, g = c.createGain(); g.connect(audio.layers.drums);
-  if (kind === 'kick') { const s = c.createOscillator(); s.frequency.setValueAtTime(150, t); s.frequency.exponentialRampToValueAtTime(42, t + 0.12); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); s.connect(g); s.start(t); s.stop(t + 0.32); return; }
-  const s = c.createBufferSource(), f = c.createBiquadFilter(), d = kind === 'snare' ? 0.2 : kind === 'open' ? 0.16 : 0.045; s.buffer = audio.noise; f.type = kind === 'snare' ? 'bandpass' : 'highpass'; f.frequency.value = kind === 'snare' ? 1900 : 7600; f.Q.value = 0.7;
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); s.connect(f); f.connect(g); if (kind === 'snare') g.connect(audio.room); s.start(t, Math.random() * 0.4); s.stop(t + d + 0.02);
+  if (kind === 'kick') { const s = c.createOscillator(); s.frequency.setValueAtTime(96, t); s.frequency.exponentialRampToValueAtTime(44, t + 0.1); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.24); s.connect(g); s.start(t); s.stop(t + 0.26); return; }
+  const s = c.createBufferSource(), f = c.createBiquadFilter(), brush = kind === 'brush', d = brush ? 0.26 : kind === 'ride' ? 0.3 : 0.05; s.buffer = audio.noise; f.type = brush ? 'bandpass' : 'highpass'; f.frequency.value = brush ? 2600 : 8200; f.Q.value = 0.6;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + (brush ? 0.035 : 0.002)); g.gain.exponentialRampToValueAtTime(0.001, t + d); s.connect(f); f.connect(g); s.start(t, Math.random() * 0.4); s.stop(t + d + 0.02);
 }
-const LEAD = [74, 0, 0, 77, 0, 0, 76, 0, 72, 0, 0, 0, 69, 0, 72, 0, 74, 0, 0, 0, 0, 0, 0, 0, 81, 0, 79, 0, 77, 0, 76, 0];
+// The trumpet: [step, note, length in beats]. A bar has 12 steps, three for each beat. That makes the swing.
+const LEAD = [[3, 69, .6], [5, 72, .3], [6, 74, 2.2], [15, 77, .6], [17, 76, .3], [18, 74, .6], [20, 72, .3], [21, 69, 1.2], [27, 70, .6], [29, 74, .3], [30, 77, 1.6], [39, 76, .6], [41, 73, .3], [42, 69, 1.8], [51, 69, .6], [53, 72, .3], [54, 74, .6], [56, 77, .3], [57, 81, 1.6], [66, 80, .6], [68, 77, .3], [69, 74, 1], [75, 76, .6], [77, 74, .3], [78, 70, 1], [84, 73, .6], [86, 69, .3], [87, 74, 2.4]];
 function musicTick() {
   const c = audio.ctx;
   if (!c || c.state !== 'running') return;
-  const now = c.currentTime, L = MOODS[music.mood], beat = 60 / BPM, s16 = beat / 4;
+  const now = c.currentTime, L = MOODS[music.mood], beat = 60 / BPM, step = beat / 3;
   for (const k in L) audio.layers[k].gain.setTargetAtTime(L[k], now, 0.9);
-  audio.filter.frequency.setTargetAtTime(state.mode === 'play' && (isBlackout() || ui.paused || (state.player && !state.player.alive)) ? 420 : 9000, now, 0.35);
+  audio.filter.frequency.setTargetAtTime(state.mode === 'play' && (isBlackout() || ui.paused || (state.player && !state.player.alive)) ? 420 : 7600, now, 0.35);
   if (audio.next < now - 0.4) audio.next = now + 0.05;          // the tab was asleep
   if (audio.muted || settings.music <= 0) { audio.next = now + 0.05; return; }
   while (audio.next < now + 0.14) {
-    const i = audio.step, t = audio.next, s = i % 16, [root, q] = CHORDS[Math.floor(i / 16) % CHORDS.length], third = q === 'm' ? 3 : 4, chord = [root + 12, root + 12 + third, root + 19, root + 24, root + 24 + third];
-    if (s === 0) for (const [k, n] of chord.slice(0, 4).entries()) { voice('pad', hz(n + 12), t, beat * 4.1, 'sawtooth', 0.05, 500, 1300, k % 2 ? 7 : -7); voice('pad', hz(n + 12), t, beat * 4.1, 'sawtooth', 0.04, 420, 1000, k % 2 ? -9 : 9); }
-    if (s % 4 !== 0 || music.mood < 2) voice('bass', hz(root + (s === 14 ? 12 : s === 7 ? 7 : 0)), t, s16 * 0.95, 'sawtooth', s % 4 === 2 ? 0.34 : 0.24, 900 + 500 * Math.sin(i * 0.05), 160);
-    if (s % 8 === 0) voice('bass', hz(root - 12 + (root < 34 ? 12 : 0)), t, beat * 1.8, 'triangle', 0.36, 400, 200);
-    const a = [0, 2, 3, 4, 2, 3, 1, 2, 4, 3, 2, 1, 3, 2, 4, 3][s]; if (s % 2 === 0 || music.mood >= 2) voice('arp', hz(chord[a] + 24), t, s16 * 1.4, 'square', 0.075, 2600 + 1500 * Math.sin(i * 0.03), 500);
-    const n = LEAD[i % 64 < 32 ? i % 32 : 1]; if (n) voice('lead', hz(n), t, beat * 1.1, 'sawtooth', 0.12, 3200, 700, 5);
-    if (s % 4 === 0) { audio.kicks.push(t); if (audio.kicks.length > 8) audio.kicks.shift(); drum('kick', t, 0.9); if (music.mood >= 1) { audio.duck.gain.cancelScheduledValues(t); audio.duck.gain.setValueAtTime(0.5, t); audio.duck.gain.linearRampToValueAtTime(1, t + beat * 0.7); } }
-    if (s === 4 || s === 12) drum('snare', t, 0.5); if (s % 2 === 0) drum('hat', t, s % 4 === 2 ? 0.22 : 0.1); if (s === 10 && i % 32 > 16) drum('open', t, 0.16); if (music.mood >= 2 && s % 2) drum('hat', t, 0.06);
-    audio.step++; audio.next += s16;
+    const i = audio.step, t = audio.next, s = i % 12, bar = Math.floor(i / 12) % CHORDS.length, [root, tones] = CHORDS[bar], next = CHORDS[(bar + 1) % CHORDS.length][0], hot = music.mood >= 2;
+    if (s === 0) for (const [k, n] of [tones[1], tones[3]].entries()) play('pad', hz(root + 36 + n), t, beat * 4.2, 0.09, { type: 'sine', attack: beat * 1.2, hold: 0.6, shake: 0.007, lp: 3000, bend: k ? 0.97 : 1.03 });
+    if (s % 3 === 0) {          // the bass walks to the next chord
+      const b = s / 3, n = b === 0 ? root : b === 1 ? root + tones[1] : b === 2 ? root + tones[2] : next + (next > root ? -1 : 1); play('bass', hz(n), t, beat * 0.95, 0.62, { lp: 620, q: 1.2 }); play('bass', hz(n + 12), t, beat * 0.3, 0.1, { lp: 1600 });
+      audio.kicks.push(t); if (audio.kicks.length > 8) audio.kicks.shift(); drum('kick', t, b % 2 ? 0.26 : hot ? 0.7 : 0.4);
+      if (b % 2) drum('brush', t, hot ? 0.36 : 0.24);
+      drum('ride', t, b % 2 ? 0.13 : 0.09);
+    }
+    if (s === 5 || s === 11) drum('ride', t, 0.08); if (hot && s % 3 === 2) { play('bass', hz(root + (s > 6 ? tones[2] : 12)), t, step * 0.9, 0.2, { lp: 700 }); drum('hat', t, 0.1); } if (music.mood === 3 && s % 3 === 1) drum('hat', t, 0.07);
+    if (s === 0 || s === 5 || (hot && s === 8)) for (const n of tones.slice(1)) { const long = s === 0 ? 1.1 : 0.4; play('arp', hz(root + 24 + n), t, beat * long, 0.085, { lp: 1500 }); play('arp', hz(root + 36 + n), t, beat * long * 0.5, 0.025, { lp: 2600 }); }      // piano
+    if (bar % 2 && (s === 6 || s === 8 || s === 9 || s === 11)) { const n = root + 36 + tones[[0, 0, 0, 0, 0, 0, 1, 0, 2, 3, 0, 2][s]]; play('arp', hz(n), t, beat * 1.6, 0.12, { type: 'sine' }); play('arp', hz(n) * 4, t, beat * 0.4, 0.03, { type: 'sine', lp: 6000 }); }      // vibraphone
+    const turn = Math.floor(i / 96) % 2; if (turn === 0 || music.mood === 3) for (const [at, n, len] of LEAD) if (at === i % 96) play('lead', hz(n), t, beat * len + 0.12, 0.2, { type: 'sawtooth', filter: 'bandpass', lp: 1500, q: 1.1, attack: 0.035, hold: 0.6, shake: 0.009, bend: 0.97 });
+    audio.step++; audio.next += step;
   }
 }

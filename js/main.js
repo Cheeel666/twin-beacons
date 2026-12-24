@@ -29,8 +29,8 @@ function startPlay(opts) {
   const go = () => {
     if (!ui.intro) return;
     ui.intro = false; el.versus.classList.add('out'); later(0.4, () => { el.versus.hidden = true; }); canvas.focus();
-    announce('Get ready', `Press P to spend your ${num(state.player.gold)} credits`, '');
-    if (state.night) later(4.5, () => toast('Machines come down the road. Do not let them reach your Beacon.'));
+    announce('Get ready', `Press P to spend your ${num(state.player.gold)} dollars`, '');
+    if (state.night) later(4.5, () => toast('Monsters come down the road. Do not let them reach your Beacon.'));
     else if (ui.coach < 0) later(4.5, () => toast('Press Space, and your Twin repeats your last 5 seconds.'));
   };
   el.versus.onclick = go; later(reducedMotion ? 1.4 : 2.6, go);
@@ -95,12 +95,12 @@ function showEnd() {
   el.endEyebrow.textContent = `${p.def.name}, ${p.def.title} · ${MODES[state.type].label} · ${diff.label} · ${fmtTime(state.time)}`;
   el.endTitle.textContent = el.endTitle.dataset.text = night ? `Wave ${night.wave}` : won ? 'Victory' : 'Defeat';
   const twin = p.sum.twin >= 1 ? ` Your Twin dealt ${num(p.sum.twin)} damage to heroes.` : '';
-  el.endLede.textContent = night ? `The Beacon is dark. ${state.size > 1 ? 'Your team' : 'You'} reached wave ${night.wave} and broke ${night.kills} machines.${record ? ' This is your new record!' : ` Your record${state.size > 1 ? ' with friends' : ''} is wave ${career[best]}.`}` : (won ? 'The enemy Beacon is dark. Tonight the city glows in your colors.' : 'Your Beacon went dark. Try other upgrades, another hero, or easier enemies.') + twin;
+  el.endLede.textContent = night ? `The Beacon is dark. ${state.size > 1 ? 'Your team' : 'You'} reached wave ${night.wave} and destroyed ${night.kills} monsters.${record ? ' This is your new record!' : ` Your record${state.size > 1 ? ' with friends' : ''} is wave ${career[best]}.`}` : (won ? 'The enemy Beacon is dark. Tonight the Midnight Apple belongs to you.' : 'Your Beacon went dark. Try other upgrades, another hero, or easier enemies.') + twin;
   el.endTable.innerHTML = scoreTable(true);
   el.endCard.innerHTML = `<div class="frame" style="--hero:${p.look.accent}">${portrait(p.def.id, p.look)}<span class="scan"></span><div class="grade g${grade.g}"><small>Grade</small><b>${grade.g}</b></div></div>
     <h3>Reputation <em>+${gain}</em></h3><dl class="gain">${rows.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${v > 0 ? '+' : ''}${v}</dd>`).join('')}</dl>
     <div class="meter"><i style="--k:${clamp(career.xp / repNeed(career.level), 0, 1)}"></i></div><p class="small">Level ${career.level}, ${repName(career.level)}${career.level > before ? ' <b class="up">Level up!</b>' : ''}</p>
-    ${paints.map(q => `<p class="won2">${svg('star')}<span><b>New paint job: ${q.name}</b><small>Choose it in the menu.</small></span></p>`).join('')}${got.map(id => `<p class="won2">${svg('star')}<span><b>${ACHIEVEMENTS[id].name}</b><small>${ACHIEVEMENTS[id].text}</small></span></p>`).join('')}`;
+    ${paints.map(q => `<p class="won2">${svg('star')}<span><b>New outfit: ${q.name}</b><small>Choose it in the menu.</small></span></p>`).join('')}${got.map(id => `<p class="won2">${svg('star')}<span><b>${ACHIEVEMENTS[id].name}</b><small>${ACHIEVEMENTS[id].text}</small></span></p>`).join('')}`;
   refreshLobby(); el.endScreen.scrollTop = 0; el.againBtn.focus({ preventScroll: true });
 }
 
@@ -170,7 +170,7 @@ applyQuality();
 startDemo();
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !net.on && state.mode === 'play' && !state.over && !ui.intro && !ui.paused) setPaused(true); });
-if (document.fonts) document.fonts.addEventListener('loadingdone', () => { for (const k in signSprites) delete signSprites[k]; });          // the fonts can come late: draw the signs again
+if (document.fonts) document.fonts.addEventListener('loadingdone', () => { for (const k in signSprites) delete signSprites[k]; for (const q of BOARDS) q.key = ''; });          // the fonts can come late: draw the signs again
 requestAnimationFrame(frame);
 joinFromLink();
 

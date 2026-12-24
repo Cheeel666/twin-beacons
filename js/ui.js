@@ -65,9 +65,9 @@ function addFeed(winner, loser) {
    HUD
    ===================================================================== */
 const BUFFS = {
-  focus: ['Focus', 'buff'], iron: ['Shield', 'shield'], mist: ['Healing', 'heal'], wind: ['Healing', 'heal'], stim: ['Stim', 'stim'], cloak: ['Hidden', 'ghost'], ambush: ['Next hit +', 'blade'], surge: ['Next hit +', 'shard'], drone: ['Shield', 'shield'],
-  crunch: ['Crunch time', 'can'], star1: ['★', 'star'], star2: ['★★', 'star'], star3: ['★★★', 'star'], star4: ['★★★★', 'star'], star5: ['★★★★★', 'star'],
-  overdrive: ['Overdrive', 'buff'], barrier: ['Shield', 'shield'], plates: ['Plates', 'shield'], 'p-haste': ['Turbo', 'boots'], 'p-power': ['Overclock', 'bolt'], 'p-shield': ['Aegis', 'shield'], rage: ['Damage chip', 'chip'], afterimage: ['Fast', 'boots'], restart: ['Restart', 'second'], shell: ['Trophy', 'shield'], hot: ['On fire', 'flame', 1],
+  focus: ['Focus', 'buff'], iron: ['Shield', 'shield'], mist: ['Healing', 'heal'], wind: ['Healing', 'heal'], stim: ['Flask', 'stim'], cloak: ['Hidden', 'ghost'], ambush: ['Next hit +', 'blade'], surge: ['Next hit +', 'shard'], drone: ['Shield', 'shield'],
+  crunch: ['Deadline', 'can'], star1: ['★', 'star'], star2: ['★★', 'star'], star3: ['★★★', 'star'], star4: ['★★★★', 'star'], star5: ['★★★★★', 'star'],
+  overdrive: ['Hot Jazz', 'buff'], barrier: ['Shield', 'shield'], plates: ['Brass Buttons', 'shield'], 'p-haste': ['Quicksilver', 'boots'], 'p-power': ['Fury', 'flame'], 'p-shield': ['Guardian', 'shield'], rage: ['Golem Rage', 'titan'], afterimage: ['Fast', 'boots'], restart: ['Second Heart', 'second'], shell: ['Blood Ward', 'shield'], hot: ['On fire', 'flame', 1],
   love1: ['♥', 'hammer'], love2: ['♥♥', 'hammer'], love3: ['♥♥♥', 'hammer'], love4: ['♥♥♥♥', 'hammer'], love5: ['♥♥♥♥♥', 'hammer'], smooth: ['Smooth', 'moonwalk'], charm: ['In love', 'heart', 1],
   runway: ['Next hit +', 'runway'], flight: ['Flying', 'takeoff'], airdrop: ['Shield', 'shield'],
   stun: ['Stunned', 'bolt', 1], slow: ['Slow', 'dash', 1], virus: ['Burning', 'virus', 1],
@@ -98,12 +98,12 @@ function buildHud() {
   const pv = p.def.passive, pb = make('div', 'ability passive', `<span class="ic">${svg(pv.icon)}</span>`, el.abilities);
   tipOn(pb, () => `<b>${pv.name}</b> <i>always on</i><p>${pv.desc(p)}</p>`);
   p.def.abilities.forEach((ab, i) => key(ab.ult ? 'ult' : '', ab.icon, keyName(i), ab.mana, ab.name,
-    () => `<b>${ab.name}</b> <kbd>${keyName(i)}</kbd><p>${ab.desc(p)}</p><small>Energy ${ab.mana} · ready again after ${cooldownOf(p, ab).toFixed(1).replace('.0', '')} s${p.level < ab.unlock ? ' · unlocks at level ' + ab.unlock : ''}</small>`,
+    () => `<b>${ab.name}</b> <kbd>${keyName(i)}</kbd><p>${ab.desc(p)}</p><small>Spirit ${ab.mana} · ready again after ${cooldownOf(p, ab).toFixed(1).replace('.0', '')} s${p.level < ab.unlock ? ' · unlocks at level ' + ab.unlock : ''}</small>`,
     ab.ai.range || ab.ai.radius, () => { const a = smartAim(p, ab.ai); order('cast', i, a.x, a.y); }));
   const g = GADGETS[p.gadget];
-  key('gadget', g.icon, keyName(4), '', g.name, () => `<b>${g.name}</b> <kbd>${keyName(4)}</kbd><p>${g.desc(p)}</p><small>Your gadget · ready again after ${Math.round(gadgetCdOf(p))} s</small>`, g.range || g.radius, () => { const a = smartAim(p, { range: 500 }); order('gadget', a.x, a.y); });
+  key('gadget', g.icon, keyName(4), '', g.name, () => `<b>${g.name}</b> <kbd>${keyName(4)}</kbd><p>${g.desc(p)}</p><small>Your relic · ready again after ${Math.round(gadgetCdOf(p))} s</small>`, g.range || g.radius, () => { const a = smartAim(p, { range: 500 }); order('gadget', a.x, a.y); });
   key('gadget stim', STIM.icon, keyName(5), '2', STIM.name, () => `<b>${STIM.name}</b> <kbd>${keyName(5)}</kbd><p>${STIM.desc(p)}</p>`, 0, () => order('stim'));
-  key('twinKey', TWIN.icon, 'Space', '', 'Your Twin', () => `<b>Your Twin</b> <kbd>Space</kbd><p>${TWIN.desc(p)}</p><small>Ready again after ${Math.round(twinCdOf(p) * (state.rules.cd || 1))} s. Last hits, kills and Flow make it faster.</small>`, 0, () => order('twin'));
+  key('twinKey', TWIN.icon, 'Space', '', 'Your Twin', () => `<b>Your Twin</b> <kbd>Space</kbd><p>${TWIN.desc(p)}</p><small>Ready again after ${Math.round(twinCdOf(p) * (state.rules.cd || 1))} s. Last hits, kills and Swing make it faster.</small>`, 0, () => order('twin'));
   el.hud.classList.toggle('nightMode', !!state.night); el.offer.hidden = true; ui.offer = null; el.modRow.dataset.key = '';
   startCoach();
   for (let i = 0; i < 6; i++) {
@@ -207,16 +207,16 @@ function updateHud() {
 function updateFlowHud(p) {
   const f = state.flow, r = FLOW[f.rank];
   set('flv', Math.round(Math.min(100, f.v)), v => { el.flow.classList.toggle('show', v > 3); el.flow.style.setProperty('--k', v / 100); });
-  set('flr', f.rank, (v) => { el.flow.style.setProperty('--fc', r.color); el.flowName.textContent = r.name || 'Flow'; el.flow.classList.remove('up'); void el.flow.offsetWidth; if (v) el.flow.classList.add('up'); });
+  set('flr', f.rank, (v) => { el.flow.style.setProperty('--fc', r.color); el.flowName.textContent = r.name || 'Swing'; el.flow.classList.remove('up'); void el.flow.offsetWidth; if (v) el.flow.classList.add('up'); });
   const chain = state.time - f.chainAt < 6 && f.chain > 1 ? f.chain : 0;
-  set('flc', chain + '/' + f.rank, () => { el.flowNote.textContent = [chain ? `${chain} last hits in a row` : '', f.rank ? `+${f.rank * 10}% credits` : ''].filter(Boolean).join(' · '); });
+  set('flc', chain + '/' + f.rank, () => { el.flowNote.textContent = [chain ? `${chain} last hits in a row` : '', f.rank ? `+${f.rank * 10}% dollars` : ''].filter(Boolean).join(' · '); });
 }
 function updateModRow(p) {
   const key = p.mods.join() + '|' + (p.modPicks && !ui.offer ? 1 : 0);
   if (el.modRow.dataset.key === key) return;
   el.modRow.dataset.key = key; el.modRow.innerHTML = '';
-  for (const id of p.mods) { const m = MODS[id], n = make('span', 'modIcon', svg(m.icon), el.modRow); n.style.setProperty('--tier', TIERS[m.tier].color); tipOn(n, () => `<b>${m.name}</b> <i>${TIERS[m.tier].name} mod</i><p>${m.text}</p>`); }
-  if (p.modPicks && !ui.offer) make('span', 'modIcon wait', String(p.modPicks), el.modRow).title = 'A new mod comes after the fight';
+  for (const id of p.mods) { const m = MODS[id], n = make('span', 'modIcon', svg(m.icon), el.modRow); n.style.setProperty('--tier', TIERS[m.tier].color); tipOn(n, () => `<b>${m.name}</b> <i>${TIERS[m.tier].name} pact</i><p>${m.text}</p>`); }
+  if (p.modPicks && !ui.offer) make('span', 'modIcon wait', String(p.modPicks), el.modRow).title = 'A new pact comes after the fight';
 }
 // Shows three mods. The match almost stops while you choose. It waits until the fight is over.
 // With friends the match goes on, so the cards are small and you can play while you see them.
@@ -244,8 +244,8 @@ function chooseMod(i) {
 }
 // A short list of first steps for new players.
 const COACH = [
-  [() => (settings.control === 'keys' ? 'Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. ' : 'Click the road to walk. ') + (state.night ? 'The machines come from the right.' : 'Follow your drones.'), p => p.walk > 700],
-  [() => `${settings.control === 'keys' ? 'Hold the left button to attack' : 'Click an enemy drone to attack it'}. When its bar is yellow, one hit finishes it: you get credits.`, p => p.lastHits >= 2],
+  [() => (settings.control === 'keys' ? 'Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. ' : 'Click the road to walk. ') + (state.night ? 'The monsters come from the right.' : 'Follow your ghouls.'), p => p.walk > 700],
+  [() => `${settings.control === 'keys' ? 'Hold the left button to attack' : 'Click an enemy ghoul to attack it'}. When its bar turns pale yellow, one hit finishes it: you get dollars.`, p => p.lastHits >= 2],
   [() => `Hold <kbd>${keyName(0)}</kbd> to aim, release it to use your ability.`, p => (p.casts || 0) >= 1],
   [() => 'Press <kbd>Space</kbd>. Your Twin does your last 5 seconds again.', p => p.twinUsed >= 1],
   [() => 'Press <kbd>Space</kbd> again while your Twin is there. You change places, and it explodes.', p => p.swaps >= 1],
@@ -286,7 +286,7 @@ function updateShop(at, next) {
   const goal = p.def.build.find(b => !has(p, b));
   set('quick', next ? next + priceOf(p, next).price : goal ? 'wait' + goal + Math.ceil(p.gold / 10) : 'done', () => {
     el.quickBuy.disabled = !next || !at;
-    el.quickBuy.innerHTML = next ? `<span>Suggested${next !== goal && goal ? ` · part of ${ITEMS[goal].name}` : ''}</span><b>${svg(next)}${ITEMS[next].name}</b><em>${priceOf(p, next).price}</em>` : goal ? `<span>Save credits for</span><b>${svg(goal)}${ITEMS[goal].name}</b><em>${priceOf(p, goal).price}</em>` : '<b>Your set is complete</b>';
+    el.quickBuy.innerHTML = next ? `<span>Suggested${next !== goal && goal ? ` · part of ${ITEMS[goal].name}` : ''}</span><b>${svg(next)}${ITEMS[next].name}</b><em>${priceOf(p, next).price}</em>` : goal ? `<span>Save dollars for</span><b>${svg(goal)}${ITEMS[goal].name}</b><em>${priceOf(p, goal).price}</em>` : '<b>Your set is complete</b>';
   });
   el.quickBuy.dataset.id = next || '';
   for (const id in tiles) {
@@ -311,7 +311,7 @@ const gradeOf = h => {
 function scoreTable(end) {
   const p = state.player, best = end ? state.heroes.reduce((a, b) => (gradeOf(b).s > gradeOf(a).s ? b : a)) : null;
   const row = h => `<tr class="${h.team === DAWN ? 'dawn' : 'dusk'}${h === p ? ' me' : ''}${h.alive || end ? '' : ' dead'}"><td class="hero"><i>${faceOf(h.def.id, h.look)}</i><span><b>${h === p ? 'You' : nameOf(h)}</b><small>${h === best ? 'Best player' : `Level ${h.level}`}</small></span></td><td>${h.kills} / ${h.deaths} / ${h.assists}</td><td>${h.lastHits}</td><td>${num(h.sum.hero)}</td><td>${num(h.sum.build)}</td><td>${num(h.sum.heal)}</td><td>${num(h.sum.earned)}</td><td class="its">${h.items.map(i => `<i title="${ITEMS[i].name}" class="${ITEMS[i].from ? 'up' : ''}">${svg(i)}</i>`).join('')}</td></tr>`;
-  return `<table class="score2${state.size > 3 ? ' many' : ''}"><thead><tr><th>Hero</th><th>Kills / Deaths / Assists</th><th>Last hits</th><th>Hero damage</th><th>Building damage</th><th>Healing</th><th>Credits</th><th>Items</th></tr></thead>${[DAWN, DUSK].map(t => `<tbody>${state.heroes.filter(h => h.team === t).map(row).join('')}</tbody>`).join('')}</table>`;
+  return `<table class="score2${state.size > 3 ? ' many' : ''}"><thead><tr><th>Hero</th><th>Kills / Deaths / Assists</th><th>Last hits</th><th>Hero damage</th><th>Building damage</th><th>Healing</th><th>Dollars</th><th>Items</th></tr></thead>${[DAWN, DUSK].map(t => `<tbody>${state.heroes.filter(h => h.team === t).map(row).join('')}</tbody>`).join('')}</table>`;
 }
 
 /* =====================================================================
@@ -370,7 +370,7 @@ function openSettings() {
   const check = (key, name, note) => `<label class="check"><input type="checkbox" data-key="${key}"${settings[key] ? ' checked' : ''}><span><b>${name}</b><small>${note}</small></span></label>`;
   openCover(el.settings, `<h2>Settings</h2><h3>Graphics</h3><div class="pills" id="qPick">${q.map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.quality === id}">${n}</button>`).join('')}</div><p class="small">Auto lowers the quality if the game runs slowly.</p>
     <h3>Sound</h3><label class="range">Music<input type="range" min="0" max="1" step="0.05" data-key="music" value="${settings.music}"></label><label class="range">Effects<input type="range" min="0" max="1" step="0.05" data-key="sfx" value="${settings.sfx}"></label><label class="check"><input type="checkbox" id="muteBox"${audio.muted ? ' checked' : ''}><span><b>Mute everything</b><small>Key M</small></span></label>
-    <h3>Game</h3><div class="pills" id="cPick">${[['mouse', 'Mouse: click to walk'], ['keys', 'W A S D to walk']].map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.control === id}">${n}</button>`).join('')}</div>${check('voice', 'Announcer voice', 'Your computer reads the big messages aloud.')}${check('instant', 'Instant abilities', 'Use an ability at once when you press the key, without holding to aim.')}${check('shake', 'Screen shake', 'The camera shakes when something explodes.')}${check('flashes', 'Glitch effects', 'Color flashes and screen glitches when you are hit.')}`);
+    <h3>Game</h3><div class="pills" id="cPick">${[['mouse', 'Mouse: click to walk'], ['keys', 'W A S D to walk']].map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.control === id}">${n}</button>`).join('')}</div>${check('voice', 'Announcer voice', 'Your computer reads the big messages aloud.')}${check('instant', 'Instant abilities', 'Use an ability at once when you press the key, without holding to aim.')}${check('shake', 'Screen shake', 'The camera shakes when something explodes.')}${check('flashes', 'Flash effects', 'Bright flashes, lightning, and a moving picture when you are hit.')}`);
   const save = () => store.set('settings', settings);
   for (const b of el.settings.querySelectorAll('#qPick button')) b.addEventListener('click', () => { settings.quality = b.dataset.id; save(); applyQuality(); for (const o of b.parentNode.children) o.setAttribute('aria-pressed', String(o === b)); sfx('click'); });
   for (const b of el.settings.querySelectorAll('#cPick button')) b.addEventListener('click', () => { setControl(b.dataset.id); for (const o of b.parentNode.children) o.setAttribute('aria-pressed', String(o === b)); sfx('click'); });
@@ -386,7 +386,7 @@ function buildHelp() {
   el.helpList.innerHTML = [
     keys ? [k('W', 'A', 'S', 'D'), 'walk'] : [k('Click'), 'move, or attack an enemy'], keys ? [k('Hold click'), 'attack the enemy near the pointer, also while you walk'] : ['', ''],
     [k(...[0, 1, 2, 3].map(keyName)), 'abilities. Hold to aim, release to use'], [k('Space'), 'your Twin repeats your last 5 seconds. Press again to swap places'],
-    [k(keyName(4)), 'your gadget'], [k(keyName(5)), 'stim: heal yourself'], [k('1', '2', '3'), 'choose a mod'],
+    [k(keyName(4)), 'your relic'], [k(keyName(5)), 'flask: heal yourself'], [k('1', '2', '3'), 'sign a pact'],
     keys ? ['', ''] : [k('A'), 'then click: walk and attack everything on the way'], keys ? ['', ''] : [k('S'), 'stop and stand still'],
     [k('B'), 'go home (stand still for 4 seconds)'], [k('P'), 'shop'], [k('Tab'), 'hold to see the score table'], [k('Wheel'), 'move the camera closer or farther'], [k('M'), 'sound on or off'], [k('Esc'), 'pause and menu'],
   ].filter(r => r[1]).map(r => `<li>${r[0]} ${r[1]}</li>`).join('');
@@ -395,7 +395,7 @@ function openCareer() {
   const need = repNeed(career.level);
   openCover(el.career, `<h2>${repName(career.level)}</h2><p class="small">Reputation level ${career.level}. ${num(career.xp)} of ${num(need)} points to the next level.</p><div class="meter"><i style="--k:${clamp(career.xp / need, 0, 1)}"></i></div>
     <p class="totals"><span><b>${career.matches}</b> ${career.matches === 1 ? 'match' : 'matches'}</span><span><b>${career.wins}</b> ${career.wins === 1 ? 'win' : 'wins'}</span><span><b>${career.kills}</b> ${career.kills === 1 ? 'kill' : 'kills'}</span><span><b>${Math.round(career.time / 60)}</b> minutes</span>${career.night ? `<span>best Night Shift: wave <b>${career.night}</b></span>` : ''}</p>
-    <h3>Paint jobs</h3><p class="paintList">${Object.values(PAINTS).map(q => `<span class="${q.level <= career.level ? 'on' : ''}">${q.name}<small>${q.level <= career.level ? 'Unlocked' : 'Level ' + q.level}</small></span>`).join('')}</p>
+    <h3>Outfits</h3><p class="paintList">${Object.values(PAINTS).map(q => `<span class="${q.level <= career.level ? 'on' : ''}">${q.name}<small>${q.level <= career.level ? 'Unlocked' : 'Level ' + q.level}</small></span>`).join('')}</p>
     <h3>Achievements</h3><ul class="ach">${Object.entries(ACHIEVEMENTS).map(([id, a]) => `<li class="${career.ach[id] ? 'on' : ''}">${svg('star')}<span><b>${a.name}</b><small>${a.text}${id === 'everyone' && !career.ach[id] ? ` ${Object.keys(career.heroWins).length} of ${HERO_IDS.length} done.` : ''}</small></span></li>`).join('')}</ul>`);
 }
 
