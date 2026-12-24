@@ -7,15 +7,15 @@ function creepsNear(team, pos, r) {
   for (const u of state.units) if (u.alive && u.kind === 'creep' && u.team === team && Math.hypot(u.x - pos.x, u.y - pos.y) < r) n += u.type === 'warden' ? 4 : 1;
   return n;
 }
-function frontCreep(team) {
+function frontCreep(team, lane) {
   const dir = team === DAWN ? 1 : -1;
   let best = null;
-  for (const u of state.units) if (u.alive && u.kind === 'creep' && u.team === team && (!best || u.x * dir > best.x * dir)) best = u;
+  for (const u of state.units) if (u.alive && u.kind === 'creep' && u.team === team && (lane === undefined || u.lane === lane) && (!best || u.x * dir > best.x * dir)) best = u;
   return best;
 }
 function enemyTowerThreat(h, pos, margin) {
   if (state.time < state.blackout.until - 1.5) return null;    // towers sleep during a blackout
-  for (const s of structuresOf(1 - h.team)) if (s.alive && Math.hypot(pos.x - s.x, pos.y - s.y) < s.range + margin) return s;
+  for (const s of structuresOf(1 - h.team)) if (s.alive && Math.hypot(pos.x - s.x, pos.y - s.y) < s.range + margin && guards(s, pos)) return s;
   return null;
 }
 // A spot is safe if no enemy tower can shoot it, or if the tower is busy with at least two of our drones.
@@ -40,6 +40,39 @@ function aimed(h, p, err) {
 function goTo(h, x, y) { h.attackTarget = null; h.moveTarget = freeSpot(x, y, WALK_PAD); }
 function attack(h, t) { h.attackTarget = t; h.autoTarget = false; h.moveTarget = null; }
 
+/* ---------- three roads ---------- */
+// The next enemy building on a road, and our own first building there.
+const nextBuilding = (team, lane) => { const s = state.struct[team], t = s['t' + lane]; return t.alive ? t : s.inner.alive ? s.inner : s.beacon; };
+const roadOf = h => (h.ai ? h.ai.lane : laneOf(h));
+// How much a road needs help: enemy ghouls close to our side, enemy heroes, and a chance to break something.
+function laneNeed(team, lane) {
+  const dir = team === DAWN ? 1 : -1, home = nextBuilding(team, lane);
+  let n = 0;
+  for (const u of state.units) {
+    if (!u.alive || u.team === team || u.team === ROGUE) continue;
+    if (u.kind === 'creep' && u.lane === lane) n += (u.type === 'warden' ? 3 : 0.35) * ((u.x - home.x) * dir < 700 ? 1.5 : 0.8);
+    else if (u.kind === 'hero' && !u.hidden && laneOf(u) === lane) n += 0.9;
+  }
+  return n + (home.lane === null ? 0.8 : 0);
+}
+// Every bot takes a road. Teammates share the three roads, and the roads are close, so changing is cheap.
+function pickLane(h) {
+  const ai = h.ai;
+  if (state.time < ai.laneAt) return;
+  ai.laneAt = state.time + rand(5, 9);
+  let best = ai.lane, bs = -Infinity;
+  for (const lane of LANES) {
+    let s = laneNeed(h.team, lane);
+    for (const o of state.heroes) if (o !== h && o.team === h.team && o.alive && !(o.ai && o.ai.retreat) && roadOf(o) === lane) s -= state.size > 3 ? 1.2 : 2;
+    s -= Math.abs(laneOf(h) - lane) * 0.3;
+    if (lane === ai.lane) s += 0.9;
+    // In 1v1 the enemy likes to meet you.
+    if (state.size === 1) { const foe = state.heroes.find(o => o.team !== h.team && o.alive); if (foe && laneOf(foe) === lane) s += 1.4; }
+    if (s > bs) { bs = s; best = lane; }
+  }
+  ai.lane = best;
+}
+
 /* ---------- teamwork (3v3 and 5v5) ---------- */
 const heroesNear = (team, pos, r) => state.heroes.filter(o => o.team === team && o.alive && dist(o, pos) < r);
 const foesNear = (h, pos, r) => state.heroes.filter(o => o.team !== h.team && o.alive && !o.hidden && dist(o, pos) < r);
@@ -55,7 +88,8 @@ function pickFoe(h) {
   for (const o of state.heroes) {
     if (!o.alive || o.team === h.team || o.hidden) continue;
     let s = dist(h, o);
-    if (s < 1000) {
+    if (laneOf(o) !== laneOf(h) && s > 330) s += 350;          // on another road
+    if (s < 750) {
       s -= (1 - o.hp / o.maxHp) * 450;
       if (state.time - o.lastHeroDamageAt < 2) s -= 150;
       if (o === h.attackTarget) s -= 120;
@@ -69,7 +103,7 @@ function pickFoe(h) {
 function teamEdge(h, foe) {
   let e = 0;
   for (const o of state.heroes) {
-    if (o === h || o === foe || !o.alive || dist(o, foe) > 900) continue;
+    if (o === h || o === foe || !o.alive || dist(o, foe) > 560) continue;
     if (o.team === h.team && o.ai && o.ai.retreat) continue;
     e += (o.team === h.team ? 1 : -1) * (0.1 + 0.2 * o.hp / o.maxHp);
   }
@@ -77,7 +111,7 @@ function teamEdge(h, foe) {
 }
 // Real players get the first chance to make the last hit.
 function playerWants(h, c) {
-  return state.heroes.some(p => isPerson(p) && p !== h && p.alive && p.team === h.team && (p.attackTarget === c || inRange(p, c, 40)));
+  return state.heroes.some(p => isPerson(p) && p !== h && p.alive && p.team === h.team && inRange(p, c, 40));
 }
 
 function aiShop(h) {
@@ -86,11 +120,12 @@ function aiShop(h) {
 // Enough money for something big?
 function aiWantsShop(h, mateAway) {
   const id = h.def.build.find(b => !has(h, b));
-  if (!id) return false;
+  if (!id || h.level < UNLOCK.shop) return false;
   const need = Math.min(priceOf(h, id).price, 1250);
   return h.gold >= need + (mateAway ? 500 : 0);
 }
 
+const relicReady = h => h.level >= UNLOCK.relic && h.gadgetCd <= 0;
 function aiSelfCare(h, hpPct) {
   const hit = state.time - h.lastDamagedAt < 0.8, cfg = h.ai.cfg;
   h.def.abilities.forEach((ab, i) => {
@@ -106,16 +141,16 @@ function aiSelfCare(h, hpPct) {
       if (hurt.some(o => o.hp < o.maxHp * 0.35) || hurt.filter(o => o.hp < o.maxHp * 0.55).length >= 2) castAbility(h, i, h.x, h.y);
     }
   });
-  if (hpPct < 0.5 && h.stims > 0 && h.stimCd <= 0 && Math.random() < cfg.cast) useStim(h);
-  if (h.gadgetCd <= 0 && hit && Math.random() < cfg.cast * 0.6) {
+  if (hpPct < 0.5 && h.level >= UNLOCK.flask && h.stims > 0 && h.stimCd <= 0 && Math.random() < cfg.cast) useStim(h);
+  if (relicReady(h) && hit && Math.random() < cfg.cast * 0.6) {
     if (h.gadget === 'repair' && hpPct < 0.45) useGadget(h, h.x, h.y);
     else if (h.gadget === 'barrier' && hpPct < 0.45) useGadget(h, h.x, h.y);
   }
 }
 function aiEscape(h, foe, dFoe, home) {
-  if (!foe || !foe.alive || dFoe > 750) return;
-  if (h.gadgetCd <= 0 && h.hp < h.maxHp * 0.3 && dFoe < 550 && Math.random() < h.ai.cfg.cast) {
-    if (h.gadget === 'blink' || h.gadget === 'overdrive') { useGadget(h, home.x, laneY(h.x)); return; }
+  if (!foe || !foe.alive || dFoe > 600) return;
+  if (relicReady(h) && h.hp < h.maxHp * 0.3 && dFoe < 550 && Math.random() < h.ai.cfg.cast) {
+    if (h.gadget === 'blink' || h.gadget === 'overdrive') { useGadget(h, home.x, laneY(h.x, h.ai.lane)); return; }
     if (h.gadget === 'emp' && dFoe < 240) { useGadget(h, h.x, h.y); return; }
   }
   for (let i = 0; i < 4; i++) {
@@ -132,7 +167,7 @@ function aiCastAtHero(h, foe, dFoe, allIn) {
   const cfg = h.ai.cfg;
   if (!foe || !foe.alive || foe.hidden || Math.random() > cfg.cast) return;
   const manaPct = h.mana / h.maxMana, foePct = foe.hp / foe.maxHp;
-  if (allIn && h.gadgetCd <= 0) {
+  if (allIn && relicReady(h)) {
     if (h.gadget === 'emp' && dFoe < 230) { useGadget(h, h.x, h.y); return; }
     if (h.gadget === 'overdrive' && dFoe < 650 && foePct < 0.7) useGadget(h, h.x, h.y);
     if (h.gadget === 'blink' && dFoe > h.range + 120 && dFoe < h.range + 420 && foePct < 0.25 && safeSpot(h, foe)) { useGadget(h, foe.x, foe.y); return; }
@@ -167,7 +202,7 @@ function aiCastAtHero(h, foe, dFoe, allIn) {
   }
 }
 function aiCastAtCreeps(h) {
-  const creeps = state.units.filter(u => u.alive && u.kind === 'creep' && u.team !== h.team && dist(h, u) < 950);
+  const creeps = state.units.filter(u => u.alive && u.kind === 'creep' && u.team !== h.team && u.lane === h.ai.lane && dist(h, u) < 750);
   if (creeps.length < 3) return;
   for (let i = 0; i < 4; i++) {
     const ab = h.def.abilities[i], a = ab.ai;
@@ -256,7 +291,7 @@ function wantsBoss(h) {
   const level = state.size === 1 ? 9 : 7;
   if (h.level < level || ready.length < Math.ceil(state.size / 2)) return false;
   if (b.angry && b.angry.team === h.team && b.hp < b.maxHp * 0.6) return true;
-  return foes.length < mates.length || (ready.length === state.size && state.time - b.born > 25 && foesNear(h, b, 1100).length < ready.length && state.size > 1);
+  return foes.length < mates.length || (ready.length === state.size && state.time - b.born > 25 && foesNear(h, b, 900).length < ready.length && state.size > 1);
 }
 
 function aiThink(h) {
@@ -267,6 +302,8 @@ function aiThink(h) {
   const hpPct = h.hp / h.maxHp, manaPct = h.mana / h.maxMana;
   const home = FOUNTAIN[h.team];
   const atHome = dist(h, home) < FOUNTAIN_R - 60;
+  pickLane(h);
+  const road = x => laneY(x, ai.lane);
   if (atHome) aiShop(h);
   aiSelfCare(h, hpPct);
   aiTwin(h, foe, dFoe, close);
@@ -278,7 +315,7 @@ function aiThink(h) {
   const wantsShop = aiWantsShop(h, mateAway);
   if (ai.retreat) {
     if (hpPct > 0.9 && manaPct > 0.5 && !(wantsShop && !atHome)) ai.retreat = false;
-  } else if (hpPct < cfg.retreatAt + 0.09 * clamp(foesNear(h, h, 900).length - 1, 0, 2) || (wantsShop && !ai.fighting && !atHome && !isBlackout())) {
+  } else if (hpPct < cfg.retreatAt + 0.09 * clamp(foesNear(h, h, 560).length - 1, 0, 2) || (wantsShop && !ai.fighting && !atHome && !isBlackout())) {
     ai.retreat = true;
   }
   if (ai.retreat) {
@@ -286,7 +323,7 @@ function aiThink(h) {
     h.attackTarget = null;
     if (atHome) { h.moveTarget = null; return; }
     const dClose = close ? dist(h, close) : Infinity;
-    const threatened = dClose < 900 || state.time - h.lastDamagedAt < 2.5;
+    const threatened = dClose < 620 || state.time - h.lastDamagedAt < 2.5;
     if (!threatened) { h.moveTarget = null; if (!h.recall) startRecall(h); return; }
     if (h.recall) cancelRecall(h);
     h.moveTarget = { x: home.x, y: home.y };
@@ -299,17 +336,17 @@ function aiThink(h) {
   if (tw && (tw.target === h || creepsNear(h.team, tw, tw.range) < 2)) {
     ai.fighting = false;
     const bx = tw.x - dir * (tw.range + 200);
-    goTo(h, bx, laneY(bx) + ai.laneOffset);
+    goTo(h, bx, laneY(bx, tw.lane === null ? ai.lane : tw.lane) + ai.laneOffset);
     aiCastAtHero(h, foe, dFoe, false);
     return;
   }
 
   // Fewer friends than enemies here? Go back to our tower and wait for teammates.
-  if (state.size > 1 && !h.oneLife && close && dist(h, close) < 900) {
-    const tower = structuresOf(h.team).find(s => s.alive);
-    if (foesNear(h, h, 950).length > heroesNear(h.team, h, 950).length && dist(h, tower) > 380 && (h.x - tower.x) * dir > 0) {
+  if (state.size > 1 && !h.oneLife && close && dist(h, close) < 560) {
+    const tower = nextBuilding(h.team, ai.lane);
+    if (foesNear(h, h, 560).length > heroesNear(h.team, h, 560).length + (h.level < 4 ? 1 : 0) && dist(h, tower) > 380 && (h.x - tower.x) * dir > 0) {
       ai.fighting = false;
-      goTo(h, tower.x - dir * 60, laneY(tower.x) + ai.laneOffset);
+      goTo(h, tower.x - dir * 60, road(tower.x) + ai.laneOffset);
       aiCastAtHero(h, close, dist(h, close), false);
       return;
     }
@@ -317,10 +354,10 @@ function aiThink(h) {
 
   // 3. Fight the enemy hero?
   let fight = false;
-  if (foeUp && dFoe < 1000 && safeToAttack(h, foe)) {
+  if (foeUp && dFoe < 720 && safeToAttack(h, foe)) {
     const team = teamEdge(h, foe);
-    const edge = hpPct - foe.hp / foe.maxHp + (h.level - foe.level) * 0.07 + cfg.aggro + team
-      + (creepsNear(h.team, h, 600) - creepsNear(1 - h.team, h, 600)) * 0.03;
+    const edge = hpPct - foe.hp / foe.maxHp + (h.level - foe.level) * 0.07 + cfg.aggro + team - (h.level < 4 ? 0.22 : h.level < 6 ? 0.1 : 0)          // first the ghouls, later the heroes
+      + (creepsNear(h.team, h, 330) - creepsNear(1 - h.team, h, 330)) * 0.03;
     let ready = 0;
     h.def.abilities.forEach((ab, i) => { if (canCast(h, i) && ['line', 'aoeTarget', 'aoeSelf', 'chain', 'strike', 'laser'].includes(ab.ai.kind) || (canCast(h, i) && ab.ai.hits)) ready++; });
     const killable = foe.hp < h.dmg * 3 + (40 + 18 * h.level) * ready;
@@ -336,7 +373,7 @@ function aiThink(h) {
   }
 
   // 4. The Warden, a power-up on the canal, or the player who needs help with a camp.
-  const calm = foesNear(h, h, 900).length === 0;
+  const calm = foesNear(h, h, 560).length === 0;
   if (wantsBoss(h)) {
     const b = state.boss;
     attack(h, b);
@@ -344,7 +381,7 @@ function aiThink(h) {
     return;
   }
   if (hpPct > 0.45) {
-    const s = state.powers.find(q => q.type && dist(h, q) < (calm ? 800 : 300) && !state.heroes.some(o => o !== h && o.alive && o.team === h.team && dist(o, q) < dist(h, q)));
+    const s = state.powers.find(q => q.type && dist(h, q) < (calm ? 500 : 250) && !state.heroes.some(o => o !== h && o.alive && o.team === h.team && dist(o, q) < dist(h, q)));
     if (s) { h.attackTarget = null; h.moveTarget = { x: s.x, y: s.y }; return; }
   }
 
@@ -354,8 +391,8 @@ function aiThink(h) {
   for (const c of state.units) {
     if (!c.alive || c.team === h.team || (c.kind !== 'creep' && c.kind !== 'turret')) continue;
     const d = dist(h, c);
-    if (d > h.range + 450 || !safeToAttack(h, c)) continue;
-    let s = -d * 0.002 - c.hp / c.maxHp;
+    if (d > Math.max(h.range, 300) + 330 || !safeToAttack(h, c)) continue;
+    let s = -d * 0.002 - c.hp / c.maxHp - ((c.lane === undefined ? laneOf(c) : c.lane) === ai.lane ? 0 : 1.2);
     if (playerWants(h, c)) s -= 1;
     else if (c.hp <= h.dmg * 1.05 && Math.random() < cfg.lastHit) s += 3;
     if (c === h.attackTarget) s += 0.25;
@@ -369,15 +406,15 @@ function aiThink(h) {
   }
 
   // 6. Attack the next building if our drones are there (or if the towers sleep).
-  const st = structuresOf(1 - h.team).find(s => s.alive && !s.invulnerable);
-  if (st && dist(h, st) < (isBlackout() ? 1500 : 1000) && safeToAttack(h, st)) {
+  const st = nextBuilding(1 - h.team, ai.lane);
+  if (st.alive && !st.invulnerable && dist(h, st) < (isBlackout() ? 1200 : 800) && safeToAttack(h, st)) {
     attack(h, st);
     h.def.abilities.forEach((ab, i) => { if (ab.ai.kind === 'buff' && canCast(h, i) && inRange(h, st)) castAbility(h, i, h.x, h.y); });
     return;
   }
 
   // 7. Nothing on the road: break a camp of rogue machines on our side.
-  if (calm && hpPct > 0.6 && h.level >= 2) {
+  if (calm && hpPct > 0.6 && h.level >= 4) {
     const busy = o => o !== h && o.team === h.team && o.alive && o.ai && o.ai.camp;
     let c = ai.camp && ai.camp.units.some(u => u.alive) ? ai.camp : null;
     if (!c && !state.heroes.some(busy)) {
@@ -394,9 +431,9 @@ function aiThink(h) {
   } else ai.camp = null;
 
   // 8. Walk with our drones.
-  const front = frontCreep(h.team);
-  let tx = front ? front.x - dir * (h.range > 300 ? 240 : 70) : structuresOf(h.team).find(s => s.alive).x + dir * 140;
-  for (let i = 0; i < 14 && !safeSpot(h, { x: tx, y: laneY(tx) }); i++) tx -= dir * 90;
+  const front = frontCreep(h.team, ai.lane);
+  let tx = front ? front.x - dir * (h.range > 300 ? 170 : 50) : nextBuilding(h.team, ai.lane).x + dir * 130;
+  for (let i = 0; i < 14 && !safeSpot(h, { x: tx, y: road(tx) }); i++) tx -= dir * 90;
   tx = clamp(tx, 200, WORLD_W - 200);
-  goTo(h, tx, laneY(tx) + ai.laneOffset);
+  goTo(h, tx, road(tx) + ai.laneOffset);
 }

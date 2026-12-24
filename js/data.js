@@ -33,15 +33,15 @@ const store = {
 /* =====================================================================
    World layout
    ===================================================================== */
-const WORLD_W = 6400, WORLD_H = 1700, MID_X = WORLD_W / 2, LANE_MID_Y = 850;
+const WORLD_W = 4800, WORLD_H = 1700, MID_X = WORLD_W / 2, LANE_MID_Y = 850;
 const BAND_TOP = 240, BAND_BOTTOM = 1460;   // everybody stays between these lines
-const VIEW_H = 960;                          // how many world units fit on screen from top to bottom
+const VIEW_H = 1000;                         // how many world units fit on screen from top to bottom
 const DAWN = 0, DUSK = 1, ROGUE = 2;         // the player is always on the Dawn team; Rogue monsters belong to nobody
 const MAX_LEVEL = 18;
 const FOUNTAIN_R = 330;
 const WAVE_EVERY = 22;
-const PASSIVE_GOLD = 1.9;
-const START_GOLD = 500;
+const PASSIVE_GOLD = 0.7;                    // almost all money comes from last hits
+const START_GOLD = 0;
 const TEAM = [
   { name: 'Dawn', main: '#ffb03a', dark: '#7a4510', light: '#ffe6b0', rgb: '255,176,58' },
   { name: 'Dusk', main: '#a765ff', dark: '#40206e', light: '#dcc4ff', rgb: '167,101,255' },
@@ -49,51 +49,68 @@ const TEAM = [
 ];
 const BRASS = '#e9c46a';     // the color of things you can press or should look at
 
-// The road is a soft S-curve. The map is the same for both teams if you turn it by 180 degrees.
-const laneY = x => LANE_MID_Y + 150 * Math.sin((x - MID_X) / MID_X * Math.PI);
+// Three roads: 0 north, 1 middle, 2 south. They start at one Beacon, run side by side, and meet again at the other Beacon.
+// The map is the same for both teams if you turn it by 180 degrees.
+const LANES = [0, 1, 2], LANE_NAMES = ['north', 'middle', 'south'];
+const LANE_GAP = 460, LANE_HALF = 105;       // from the middle of one road to the next one; half of the width of a road
+const BASE_X = 1180;                         // the roads run side by side between this line and the same line on the other side
+const BEACON_X = 700;
+const easeIn = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
+const laneY = (x, lane = 1) => LANE_MID_Y + 32 * Math.sin((x - MID_X) / MID_X * Math.PI)
+  + (lane - 1) * LANE_GAP * easeIn((Math.min(x, WORLD_W - x) - BEACON_X) / (BASE_X - BEACON_X));
+// The road that is closest to a place.
+const laneOf = o => LANES.reduce((a, b) => (Math.abs(o.y - laneY(o.x, b)) < Math.abs(o.y - laneY(o.x, a)) ? b : a), 1);
+const offRoad = (x, y) => LANES.every(l => Math.abs(y - laneY(x, l)) > LANE_HALF);
 const FOUNTAIN = [
   { x: 250, y: laneY(250) },
   { x: WORLD_W - 250, y: laneY(WORLD_W - 250) },
 ];
 function structureLayout(team) {
-  const m = x => (team === DAWN ? x : WORLD_W - x);
-  const s = team === DAWN ? 1 : -1;
+  // Written for Dawn, then turned for Dusk. t0, t1, t2: one tower on each road. inner: the last tower, in front of the Beacon.
+  const at = (x, y) => (team === DAWN ? { x, y } : { x: WORLD_W - x, y: WORLD_H - y }), lane = l => (team === DAWN ? l : 2 - l);
   return {
-    beacon: { x: m(660), y: laneY(m(660)) },
-    inner: { x: m(1500), y: laneY(m(1500)) + s * 150 },
-    outer: { x: m(2320), y: laneY(m(2320)) - s * 150 },
+    beacon: at(BEACON_X, laneY(BEACON_X)),
+    inner: at(1130, laneY(1130)),
+    ['t' + lane(0)]: at(1840, laneY(1840, 0)),
+    ['t' + lane(1)]: at(1840, laneY(1840, 1)),
+    ['t' + lane(2)]: at(1840, laneY(1840, 2)),
   };
 }
 
 // City blocks are walls: [x, y, width, depth, height]. Written for the Dawn half, then turned for the Dusk half.
+// They stand between the roads. The gaps are short cuts: heroes run faster there.
 const HALF_BLOCKS = [
-  [1130, 985, 400, 175, 120], [1730, 960, 400, 190, 150], [2330, 1000, 360, 180, 110],
-  [1840, 1330, 130, 130, 170], [760, 1190, 230, 270, 200], [2810, 1350, 130, 110, 130],
-  [900, 240, 330, 170, 190], [1450, 240, 420, 190, 150], [2010, 240, 230, 150, 210], [2480, 240, 330, 200, 160], [2810, 240, 130, 110, 120],
+  [1300, 520, 330, 142, 120], [1790, 526, 300, 142, 150],
+  [1300, 980, 330, 142, 150], [1790, 986, 300, 142, 110],
 ];
 const turned = b => [WORLD_W - b[0] - b[2], WORLD_H - b[1] - b[3], b[2], b[3], b[4]];
 const BLOCKS = [...HALF_BLOCKS, ...HALF_BLOCKS.map(turned)].map(([x, y, w, d, h], i) => ({ x, y, w, h: d, z: h, i, half: i < HALF_BLOCKS.length ? DAWN : DUSK }));
 
 // Fog hides a hero from enemies who are outside of it.
-const HALF_STEAM = [[1630, 1070, 118], [2230, 1075, 118], [2360, 330, 112]];
+const HALF_STEAM = [[1710, 594, 82], [1710, 1054, 82]];
 const STEAM = [...HALF_STEAM, ...HALF_STEAM.map(([x, y, r]) => [WORLD_W - x, WORLD_H - y, r])].map(([x, y, r]) => ({ x, y, r }));
 
-// Camps of stray monsters in the alleys. Each team has two on its own side.
+// Camps of stray monsters behind the first towers. Each team has two on its own side.
 const HALF_CAMPS = [
-  { x: 1490, y: 1320, type: 'scrap', respawn: 70 },
-  { x: 2230, y: 1330, type: 'enforcer', respawn: 100, chip: 'rage' },
+  { x: 1150, y: 600, type: 'scrap', respawn: 70 },
+  { x: 1150, y: 1075, type: 'enforcer', respawn: 100, chip: 'rage' },
 ];
 const CAMPS = [...HALF_CAMPS.map(c => ({ ...c, team: DAWN })), ...HALF_CAMPS.map(c => ({ ...c, team: DUSK, x: WORLD_W - c.x, y: WORLD_H - c.y }))];
-const CAMP_FIRST = 35;
-const BOSS_PITS = [{ x: MID_X, y: 1290 }, { x: MID_X, y: 410 }];
-const POWER_SPOTS = [{ x: MID_X + 28 * Math.sin(1130 / 150 + 0.6), y: 1130 }, { x: MID_X + 28 * Math.sin(570 / 150 + 0.6), y: 570 }];
+const CAMP_FIRST = 120;
+const BOSS_PITS = [{ x: MID_X, y: 1080 }, { x: MID_X, y: 620 }];
+const POWER_SPOTS = [{ x: MID_X - 230, y: 610 }, { x: MID_X + 230, y: 1090 }];
 
 /* =====================================================================
-   Timers of the map events (seconds)
+   What comes when. A match starts with only ghouls, walking and the basic attack.
    ===================================================================== */
-const BOSS_FIRST = 210, BOSS_AGAIN = 210;
-const POWER_FIRST = 60, POWER_AGAIN = 70;
-const BLACKOUT_FIRST = 330, BLACKOUT_AGAIN = 210, BLACKOUT_WARN = 10, BLACKOUT_TIME = 14;
+// The level at which a hero gets each thing. The abilities have their own number (unlock), see HEROES:
+// 2, 5, 8 and 10. So every level from 2 to 11 brings one new thing.
+const UNLOCK = { shop: 3, flask: 4, talent: 6, swing: 6, twin: 7, pact: 9, relic: 11 };
+// Map events (seconds)
+const BOSS_FIRST = 420, BOSS_AGAIN = 210;
+const POWER_FIRST = 180, POWER_AGAIN = 70;
+const BLACKOUT_FIRST = 540, BLACKOUT_AGAIN = 210, BLACKOUT_WARN = 10, BLACKOUT_TIME = 14;
+const EVENT_SHOW = 45;       // the screen shows an event only this many seconds before its first time
 
 /* =====================================================================
    Items. Parts are cheap. An upgrade is made from two parts and has a special effect.
@@ -107,7 +124,7 @@ const ITEMS = {
   cell:   { name: 'Spirit Candle', cost: 300, text: '+200 spirit, +3 spirit per second', stats: { mana: 200, manaRegen: 3 } },
   heart:  { name: 'Saint Heart',  cost: 350, text: '+220 health, heals 3 per second',  stats: { hp: 220, hpRegen: 3 } },
   plate:  { name: 'Iron Vest', cost: 400, text: 'Take 10% less damage',             stats: { armor: 0.1 } },
-  boots:  { name: 'Dance Shoes',  cost: 300, text: '+40 move speed',                   stats: { speed: 40 }, boots: true },
+  boots:  { name: 'Dance Shoes',  cost: 300, text: '+25 move speed',                   stats: { speed: 25 }, boots: true },
 
   katana:   { name: 'Cursed Sabre', cost: 1650, from: ['blade', 'leech'], text: '+42 attack damage, attacks heal you for 16%',
     effect: 'Blood Price: below 40% health, attacks heal you twice as much.', stats: { dmg: 42, leech: 0.16 } },
@@ -129,28 +146,28 @@ const ITEMS = {
     effect: 'Reflect: attackers take 20% of their attack damage.', stats: { armor: 0.26 } },
   second:   { name: 'Second Heart', cost: 1700, from: ['heart', 'heart'], text: '+600 health, heals 6 per second',
     effect: 'Not Yet: when you would fall, you get 30% health instead. Works again after 120 seconds.', stats: { hp: 600, hpRegen: 6 } },
-  phase:    { name: 'Ghost Shoes', cost: 1150, from: ['boots', 'servo'], text: '+65 move speed, +25% attack speed', boots: true,
-    effect: 'Afterimage: run 20% faster for 1.5 seconds after each ability.', stats: { speed: 65, as: 0.25 } },
-  sprint:   { name: 'Getaway Shoes', cost: 1100, from: ['boots', 'heart'], text: '+60 move speed, +280 health', boots: true,
-    effect: 'Steady: slow effects are half as strong on you.', stats: { speed: 60, hp: 280 } },
+  phase:    { name: 'Ghost Shoes', cost: 1150, from: ['boots', 'servo'], text: '+40 move speed, +25% attack speed', boots: true,
+    effect: 'Afterimage: run 20% faster for 1.5 seconds after each ability.', stats: { speed: 40, as: 0.25 } },
+  sprint:   { name: 'Getaway Shoes', cost: 1100, from: ['boots', 'heart'], text: '+38 move speed, +280 health', boots: true,
+    effect: 'Steady: slow effects are half as strong on you.', stats: { speed: 38, hp: 280 } },
 };
 const PART_ORDER = ['blade', 'servo', 'lens', 'leech', 'chip', 'cell', 'heart', 'plate', 'boots'];
 const UPGRADE_ORDER = ['katana', 'gauntlet', 'railcore', 'overmind', 'cascade', 'virus', 'cloak', 'titan', 'mirror', 'second', 'phase', 'sprint'];
 const SELL_PART = 0.6;
 
 const CREEPS = {
-  melee:  { hp: 330, dmg: 13, atkCd: 1.0,  range: 62,  speed: 205, r: 17, gold: 23, xp: 42 },
-  ranged: { hp: 220, dmg: 21, atkCd: 1.25, range: 360, speed: 205, r: 15, gold: 18, xp: 32, projSpeed: 800 },
-  siege:  { hp: 650, dmg: 30, atkCd: 1.8,  range: 400, speed: 190, r: 25, gold: 45, xp: 65, projSpeed: 700, siegeMul: 2.2 },
-  warden: { hp: 2600, dmg: 85, atkCd: 1.5, range: 130, speed: 165, r: 56, gold: 160, xp: 220, siegeMul: 2.6 },
+  melee:  { hp: 330, dmg: 13, atkCd: 1.0,  range: 62,  speed: 135, r: 17, gold: 40, xp: 42 },
+  ranged: { hp: 220, dmg: 21, atkCd: 1.25, range: 250, speed: 135, r: 15, gold: 32, xp: 34, projSpeed: 620 },
+  siege:  { hp: 650, dmg: 30, atkCd: 1.8,  range: 300, speed: 125, r: 25, gold: 65, xp: 65, projSpeed: 560, siegeMul: 2.2 },
+  warden: { hp: 2600, dmg: 85, atkCd: 1.5, range: 130, speed: 112, r: 56, gold: 160, xp: 220, siegeMul: 2.6 },
   // only in the Night Shift
-  scrap:  { hp: 170, dmg: 14, atkCd: 1.0,  range: 230, speed: 275, r: 15, gold: 14, xp: 24, projSpeed: 750 },
-  enforcer: { hp: 1000, dmg: 46, atkCd: 1.4, range: 90, speed: 180, r: 32, gold: 60, xp: 95, siegeMul: 1.4 },
+  scrap:  { hp: 170, dmg: 14, atkCd: 1.0,  range: 200, speed: 175, r: 15, gold: 18, xp: 24, projSpeed: 600 },
+  enforcer: { hp: 1000, dmg: 46, atkCd: 1.4, range: 90, speed: 120, r: 32, gold: 60, xp: 95, siegeMul: 1.4 },
 };
 const NEUTRALS = {
-  scrap:    { name: 'Gargoyle', hp: 300, dmg: 17, atkCd: 1.1, range: 260, speed: 220, r: 17, gold: 24, xp: 38, projSpeed: 750 },
-  enforcer: { name: 'Golem', hp: 900, dmg: 44, atkCd: 1.4, range: 90, speed: 225, r: 32, gold: 70, xp: 110 },
-  boss:     { name: 'The Warden', hp: 4300, dmg: 88, atkCd: 1.5, range: 170, speed: 200, r: 66, gold: 0, xp: 0 },
+  scrap:    { name: 'Gargoyle', hp: 300, dmg: 17, atkCd: 1.1, range: 230, speed: 150, r: 17, gold: 24, xp: 38, projSpeed: 750 },
+  enforcer: { name: 'Golem', hp: 900, dmg: 44, atkCd: 1.4, range: 90, speed: 150, r: 32, gold: 70, xp: 110 },
+  boss:     { name: 'The Warden', hp: 4300, dmg: 88, atkCd: 1.5, range: 170, speed: 130, r: 66, gold: 0, xp: 0 },
 };
 
 // dodge: chance to walk out of a marked area. think: seconds between bot decisions. aimErr: aim mistake in radians. cast: chance to use an ability when it could.
@@ -166,21 +183,23 @@ const DIFFS = {
 // goldShare: part of the ghoul money that teammates near the last hit also get.
 // gold, xp: everybody gets this many times more. cd: abilities need this part of their normal time.
 const MODES = {
-  duel:  { label: '1v1', size: 1, note: 'You against one enemy hero.', buildingHp: 1.45, bossHp: 0.8, xpShare: [1], goldShare: 0 },
-  team:  { label: '3v3', size: 3, note: 'You and two bot teammates against three enemy heroes.', crewNote: 'You and your friends against three enemy heroes.', buildingHp: 3.8, bossHp: 1.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
-  five:  { label: '5v5', size: 5, note: 'You and four bot teammates against five enemy heroes.', crewNote: 'You and up to four friends against five enemy heroes.', buildingHp: 9, bossHp: 2.4, xpShare: [1, 0.75, 0.6, 0.52, 0.46], goldShare: 0.3 },
-  rush:  { label: 'Rush', size: 3, note: 'A fast 3v3. Start at level 3, abilities are ready much sooner, and you get twice as many pacts.', buildingHp: 2.3, bossHp: 1.2, xpShare: [1, 0.8, 0.7], goldShare: 0.5,
-    level: 3, startGold: 1000, gold: 1.6, xp: 1.5, cd: 0.62, modLevels: [3, 5, 7, 9, 11, 13, 15, 17], bossFirst: 120, darkFirst: 180 },
+  duel:  { label: '1v1', size: 1, note: 'You against one enemy hero, on three roads.', buildingHp: 0.85, bossHp: 0.8, xpShare: [0.7], goldShare: 0 },
+  team:  { label: '3v3', size: 3, note: 'You and two bot teammates against three enemy heroes.', crewNote: 'You and your friends against three enemy heroes.', buildingHp: 1.9, bossHp: 1.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
+  five:  { label: '5v5', size: 5, note: 'You and four bot teammates against five enemy heroes.', crewNote: 'You and up to four friends against five enemy heroes.', buildingHp: 3, bossHp: 2.4, xpShare: [1, 0.75, 0.6, 0.52, 0.46], goldShare: 0.3 },
+  rush:  { label: 'Rush', size: 3, note: 'A fast 3v3. You reach new levels twice as fast, abilities are ready much sooner, and you get more pacts.', buildingHp: 1.4, bossHp: 1.2, xpShare: [1, 0.8, 0.7], goldShare: 0.5,
+    gold: 1.6, xp: 2, cd: 0.62, modLevels: [9, 11, 12, 13, 14, 15, 16, 17], trainFirst: 120, bossFirst: 210, darkFirst: 270 },
   night: { label: 'Night Shift', size: 1, night: true, crew: 3, note: 'Wave after wave of monsters, alone or with friends. Protect your Beacon as long as you can.', buildingHp: 2.4, bossHp: 1, xpShare: [1, 0.75, 0.6], goldShare: 0.4,
-    level: 2, startGold: 800, gold: 1, xp: 1, cd: 0.8, modLevels: [], darkFirst: 240 },
+    gold: 1, xp: 1.6, cd: 0.8, modLevels: [9] },
 };
-const MOD_LEVELS = [3, 7, 11, 15];
-const SHARE_RANGE = 1100;   // teammates this close to a dying ghoul share its rewards
+const MOD_LEVELS = [9, 12, 15, 18];
+const NEAR_XP = 0.5;        // a hero who stands near a dying ghoul, but did not make the last hit, gets this part of the XP
+const SHARE_RANGE = 440;   // teammates this close to a dying ghoul share its rewards
 const HELP_TIME = 8;        // seconds: damage newer than this counts as help with a kill
-const KILL_GOLD = 220, ASSIST_GOLD = 110, BOUNTY = 60, FIRST_KILL_GOLD = 80;
+// A fallen hero is worth more later in the match, so ghouls are the best money at the start.
+const killGold = level => 70 + 15 * level, ASSIST_PART = 0.5, BOUNTY = 60, FIRST_KILL_GOLD = 40;
 
 /* =====================================================================
-   Relics (key D). You choose one before the match. The flask (key F) is the same for everybody.
+   Relics. You choose one before the match. The flask is the same for everybody.
    ===================================================================== */
 const GADGETS = {
   blink:   { name: 'Shadow Step', icon: 'blink', cd: 80, range: 380, desc: () => 'Jump at once toward the pointer. It also goes through walls.',
@@ -251,7 +270,7 @@ const FLOW_GOLD = 0.1, FLOW_TWIN = 0.25;       // for each step
 /* =====================================================================
    The Night Express: a ghost train that runs along the canal and crosses the road
    ===================================================================== */
-const TRAIN = { first: 75, again: 55, warn: 3.6, speed: 2500, length: 1500, half: 52, hero: 0.42, big: 0.2 };
+const TRAIN = { first: 270, again: 60, warn: 3.6, speed: 2500, length: 1500, half: 52, hero: 0.42, big: 0.2 };
 const trackX = y => MID_X + 23 * Math.sin(y / 150 + 0.6);
 
 /* =====================================================================
@@ -290,7 +309,8 @@ const TIERS = [null, { name: 'Common', color: '#cbb78e', weight: 1 }, { name: 'R
    ===================================================================== */
 const NIGHT = {
   pause: 9, limit: 48, spawnX: MID_X + 620,
-  grow: n => 0.85 + 0.07 * (n - 1) + 0.008 * (n - 1) * (n - 1),
+  grow: n => 0.72 + 0.07 * (n - 1) + 0.008 * (n - 1) * (n - 1),
+  lanes: n => (n < 3 ? [1] : n < 6 ? [0, 2] : LANES),      // the roads that monsters use in wave n
   crowd: 2.2, tough: 1.7,                      // a team of three meets more monsters, and they are stronger
   // what comes in wave n
   list(n, team) {
@@ -305,7 +325,7 @@ const NIGHT = {
   hunters: (n, team) => (n % 3 === 0 ? Math.min(3, (team ? 2 : 1) + Math.floor(n / 9)) : 0),    // enemy heroes who come with the wave
 };
 
-const xpNeed = level => 90 + 55 * (level - 1);
+const xpNeed = level => 130 + 75 * (level - 1);
 const spellDmg = (h, base, perLevel) => Math.round((base + perLevel * h.level) * (1 + h.spellPower));
 
 /* =====================================================================
@@ -313,18 +333,22 @@ const spellDmg = (h, base, perLevel) => Math.round((base + perLevel * h.level) *
    Each ability has:
      cast(hero, aimX, aimY) - what it does
      ai                     - tells the bot how to use it, and the screen how to show the aim
+     unlock                 - the level that opens it
+   Basic attacks fly straight and can miss (see heroAttack in game.js). SHOT_R: half of the width of a shot.
+   A close fighter (projSpeed 0) hits everything in front of them. SWING: half of that angle, in radians.
    look: colors of the drawing. role: used to build teams that make sense.
    ===================================================================== */
+const SHOT_R = 15, SWING = 0.95;
 const HEROES = {
   archer: {
     id: 'archer', name: 'Kaya', title: 'Ember Archer', role: 'ranged', color: '#e8743a', skin: '#e8b48c',
     look: { armor: '#3b2a22', cloth: '#8c2f1c', accent: '#ff9142', hair: '#c4481f', visor: '#ffcf70' },
     blurb: 'Shoots burning arrows from far away. Weak when enemies get close.', tag: 'Long range', bars: [5, 1, 3, 2],
-    base: { hp: 620, hpL: 80, mana: 300, manaL: 32, dmg: 55, dmgL: 4.2, atkCd: 0.85, range: 525, speed: 335, r: 28, projSpeed: 1300 },
+    base: { hp: 620, hpL: 80, mana: 300, manaL: 32, dmg: 55, dmgL: 4.2, atkCd: 0.85, range: 430, speed: 214, r: 28, projSpeed: 940 },
     build: ['phase', 'railcore', 'gauntlet', 'katana', 'second', 'titan'], gadget: 'blink',
     passive: { name: 'Marked Target', icon: 'aoeTarget', desc: h => `Every 3rd attack on the same enemy deals ${25 + 7 * h.level} extra damage.` },
     abilities: [
-      { name: 'Piercing Arrow', icon: 'line', cd: 6, mana: 40, unlock: 1,
+      { name: 'Piercing Arrow', icon: 'line', cd: 6, mana: 40, unlock: 2,
         ai: { kind: 'line', range: 900, speed: 1500, radius: 22, pierce: true },
         desc: h => `Shoot an arrow in a line. It flies through enemies and deals ${spellDmg(h, 70, 16)} damage to each one.`,
         cast(h, ax, ay) {
@@ -332,7 +356,7 @@ const HEROES = {
           spawnLine({ src: h, x: h.x, y: h.y, dx: d.x, dy: d.y, speed: 1500, range: 900, radius: 22, dmg: spellDmg(h, 70, 16), pierce: true, style: 'arrow', color: '#ffb04a' });
           sfxAt('rail', h);
         } },
-      { name: 'Quick Step', icon: 'dash', cd: 9, mana: 30, unlock: 2,
+      { name: 'Quick Step', icon: 'dash', cd: 9, mana: 30, unlock: 5,
         ai: { kind: 'dash', range: 330 },
         desc: () => 'Jump a short way toward the pointer, also over walls. Good for escaping or chasing.',
         cast(h, ax, ay) {
@@ -340,7 +364,7 @@ const HEROES = {
           startDash(h, d.x, d.y, clamp(d.len, 170, 330), 0.17, null);
           sfxAt('dash', h);
         } },
-      { name: "Hunter's Focus", icon: 'buff', cd: 14, mana: 45, unlock: 3,
+      { name: "Hunter's Focus", icon: 'buff', cd: 14, mana: 45, unlock: 8,
         ai: { kind: 'buff' },
         desc: () => 'For 4 seconds you attack 60% faster and move 15% faster.',
         cast(h) {
@@ -348,7 +372,7 @@ const HEROES = {
           fxRing(h.x, h.y, 20, 80, 0.4, '#ff9d4d', 5);
           sfxAt('buff', h);
         } },
-      { name: 'Fire Rain', icon: 'aoeTarget', cd: 55, mana: 100, unlock: 6, ult: true,
+      { name: 'Fire Rain', icon: 'aoeTarget', cd: 55, mana: 100, unlock: 10, ult: true,
         ai: { kind: 'aoeTarget', range: 800, radius: 260, delay: 0.9, cc: true },
         desc: h => `After a short wait, burning arrows fall on a big area. They deal ${spellDmg(h, 190, 35)} damage and slow enemies.`,
         cast(h, ax, ay) {
@@ -362,11 +386,11 @@ const HEROES = {
     id: 'guard', name: 'Bram', title: 'Iron Doorman', role: 'melee', color: '#7f9ec4', skin: '#c98f68',
     look: { armor: '#27334a', cloth: '#6a1f26', accent: '#e0b45a', hair: '#1f1a18', visor: '#bcd4e6' },
     blurb: 'Guards the door of a club for ghosts. Hard to kill, and can stun enemies.', tag: 'Close range', bars: [3, 5, 3, 1],
-    base: { hp: 820, hpL: 106, mana: 260, manaL: 28, dmg: 70, dmgL: 4.8, atkCd: 1.0, range: 118, speed: 345, r: 31, projSpeed: 0 },
+    base: { hp: 820, hpL: 106, mana: 260, manaL: 28, dmg: 70, dmgL: 4.8, atkCd: 1.0, range: 150, speed: 221, r: 31, projSpeed: 0 },
     build: ['sprint', 'titan', 'katana', 'mirror', 'gauntlet', 'second'], gadget: 'emp',
     passive: { name: 'Brass Buttons', icon: 'shield', desc: h => `If you take no damage for 7 seconds, you get a shield that blocks ${Math.round(h.maxHp * 0.1)} damage.` },
     abilities: [
-      { name: 'Ground Slam', icon: 'aoeSelf', cd: 6, mana: 35, unlock: 1,
+      { name: 'Ground Slam', icon: 'aoeSelf', cd: 6, mana: 35, unlock: 2,
         ai: { kind: 'aoeSelf', radius: 230, cc: true },
         desc: h => `Hit the ground. Enemies around you take ${spellDmg(h, 68, 16)} damage and are slowed.`,
         cast(h) {
@@ -374,7 +398,7 @@ const HEROES = {
           fxRing(h.x, h.y, 30, 230, 0.35, '#e8d3a0', 9); fxCrack(h.x, h.y, 190); shockwave(h.x, h.y, 0.45);
           sfxAt('boom', h);
         } },
-      { name: 'Charge', icon: 'dash', cd: 11, mana: 40, unlock: 2,
+      { name: 'Charge', icon: 'dash', cd: 11, mana: 40, unlock: 5,
         ai: { kind: 'dash', range: 430, cc: true },
         desc: h => `Run fast toward the pointer. Enemies where you stop take ${spellDmg(h, 40, 10)} damage and are stunned for 0.9 seconds.`,
         cast(h, ax, ay) {
@@ -386,7 +410,7 @@ const HEROES = {
           });
           sfxAt('dash', h);
         } },
-      { name: 'Iron Skin', icon: 'shield', cd: 15, mana: 50, unlock: 3,
+      { name: 'Iron Skin', icon: 'shield', cd: 15, mana: 50, unlock: 8,
         ai: { kind: 'shield' },
         desc: h => `Get a shield for 4 seconds. It blocks the next ${spellDmg(h, 100, 35)} damage.`,
         cast(h) {
@@ -394,7 +418,7 @@ const HEROES = {
           fxRing(h.x, h.y, 60, 30, 0.3, '#dff3ff', 5);
           sfxAt('buff', h);
         } },
-      { name: 'Earthquake', icon: 'aoeSelf', cd: 60, mana: 100, unlock: 6, ult: true,
+      { name: 'Earthquake', icon: 'aoeSelf', cd: 60, mana: 100, unlock: 10, ult: true,
         ai: { kind: 'aoeSelf', radius: 380, cc: true },
         desc: h => `After a short wait, the street breaks around you. Enemies take ${spellDmg(h, 180, 32)} damage and are stunned for 1.3 seconds.`,
         cast(h) {
@@ -407,11 +431,11 @@ const HEROES = {
     id: 'mage', name: 'Sola', title: 'Frost Medium', role: 'ranged', color: '#8cc8dc', skin: '#f1c6a8',
     look: { armor: '#20343c', cloth: '#2f5f70', accent: '#a4e0ea', hair: '#e6ebe6', visor: '#c4f0f2' },
     blurb: 'Talks to the cold ghosts of the river. Slows, freezes and can heal herself.', tag: 'Abilities', bars: [5, 1, 4, 2],
-    base: { hp: 550, hpL: 74, mana: 400, manaL: 50, dmg: 48, dmgL: 3.2, atkCd: 1.0, range: 500, speed: 328, r: 28, projSpeed: 1100 },
+    base: { hp: 550, hpL: 74, mana: 400, manaL: 50, dmg: 48, dmgL: 3.2, atkCd: 1.0, range: 415, speed: 210, r: 28, projSpeed: 790 },
     build: ['cascade', 'sprint', 'overmind', 'virus', 'cloak', 'second'], gadget: 'barrier',
     passive: { name: 'Cold Voices', icon: 'shard', desc: h => `After each ability, your next attack deals ${20 + 6 * h.level} extra damage and slows.` },
     abilities: [
-      { name: 'Ice Bolt', icon: 'line', cd: 5, mana: 35, unlock: 1,
+      { name: 'Ice Bolt', icon: 'line', cd: 5, mana: 35, unlock: 2,
         ai: { kind: 'line', range: 850, speed: 1300, radius: 24, cc: true },
         desc: h => `Throw a ball of ice. The first enemy it hits takes ${spellDmg(h, 70, 14)} damage and is slowed.`,
         cast(h, ax, ay) {
@@ -419,7 +443,7 @@ const HEROES = {
           spawnLine({ src: h, x: h.x, y: h.y, dx: d.x, dy: d.y, speed: 1300, range: 850, radius: 24, dmg: spellDmg(h, 70, 14), slow: 0.3, slowDur: 1.5, style: 'bolt', color: '#8fe0ff' });
           sfxAt('cast', h);
         } },
-      { name: 'Mending Mist', icon: 'heal', cd: 16, mana: 70, unlock: 2,
+      { name: 'Mending Mist', icon: 'heal', cd: 16, mana: 70, unlock: 5,
         ai: { kind: 'heal' },
         desc: h => `Heal yourself for ${spellDmg(h, 82, 20)} health over 3 seconds.`,
         cast(h) {
@@ -427,7 +451,7 @@ const HEROES = {
           fxRing(h.x, h.y, 20, 90, 0.5, '#8bea9f', 5);
           sfxAt('buff', h);
         } },
-      { name: 'Frost Ring', icon: 'aoeTarget', cd: 11, mana: 60, unlock: 3,
+      { name: 'Frost Ring', icon: 'aoeTarget', cd: 11, mana: 60, unlock: 8,
         ai: { kind: 'aoeTarget', range: 700, radius: 170, delay: 0.6, cc: true },
         desc: h => `After a short wait, ice hits an area. Enemies take ${spellDmg(h, 70, 15)} damage and cannot move or act for 0.9 seconds.`,
         cast(h, ax, ay) {
@@ -435,7 +459,7 @@ const HEROES = {
           spawnAoe({ src: h, x: p.x, y: p.y, r: 170, delay: 0.6, dmg: spellDmg(h, 70, 15), stun: 0.9, color: '150,220,255', style: 'ice' });
           sfxAt('cast', h);
         } },
-      { name: 'Black Tide', icon: 'wave', cd: 55, mana: 110, unlock: 6, ult: true,
+      { name: 'Black Tide', icon: 'wave', cd: 55, mana: 110, unlock: 10, ult: true,
         ai: { kind: 'line', range: 1100, speed: 900, radius: 110, pierce: true, cc: true },
         desc: h => `Call the dead river. A wide wave runs in a line. It flies through enemies, deals ${spellDmg(h, 190, 34)} damage, and slows them a lot.`,
         cast(h, ax, ay) {
@@ -449,11 +473,11 @@ const HEROES = {
     id: 'blade', name: 'Nix', title: 'Ghost Blade', role: 'melee', color: '#b0a0c8', skin: '#d9a98c',
     look: { armor: '#1d1b20', cloth: '#5c1624', accent: '#d8d0e4', hair: '#15110f', visor: '#ff5a4a' },
     blurb: 'Becomes invisible, strikes, and is gone. Finishes weak enemies.', tag: 'Surprise attacks', bars: [5, 2, 1, 5],
-    base: { hp: 790, hpL: 109, mana: 280, manaL: 28, dmg: 64, dmgL: 4.8, atkCd: 0.85, range: 112, speed: 356, r: 27, projSpeed: 0 },
+    base: { hp: 790, hpL: 109, mana: 280, manaL: 28, dmg: 64, dmgL: 4.8, atkCd: 0.85, range: 145, speed: 228, r: 27, projSpeed: 0 },
     build: ['phase', 'katana', 'railcore', 'gauntlet', 'second', 'titan'], gadget: 'overdrive',
     passive: { name: 'Cold Read', icon: 'blade', desc: () => 'You deal 20% more damage to heroes below 40% health. Your damage to heroes heals you for 15%.' },
     abilities: [
-      { name: 'Razor Dash', icon: 'dash', cd: 7, mana: 35, unlock: 1,
+      { name: 'Razor Dash', icon: 'dash', cd: 7, mana: 35, unlock: 2,
         ai: { kind: 'dash', range: 340, hits: true },
         desc: h => `Dash and cut everything on your way for ${spellDmg(h, 82, 16)} damage. If you defeat something, it is ready again almost at once.`,
         cast(h, ax, ay) {
@@ -462,7 +486,7 @@ const HEROES = {
           Object.assign(h.dash, { cut: spellDmg(h, 82, 16), hit: new Set(), slot: 0 });
           sfxAt('slice', h);
         } },
-      { name: 'Ghost Cloak', icon: 'ghost', cd: 16, mana: 50, unlock: 2,
+      { name: 'Ghost Cloak', icon: 'ghost', cd: 16, mana: 50, unlock: 5,
         ai: { kind: 'stealth' },
         desc: h => `You are invisible for 2.5 seconds and run 25% faster. Your next attack deals ${50 + 13 * h.level} extra damage.`,
         cast(h) {
@@ -472,7 +496,7 @@ const HEROES = {
           h.lastLoudAt = -99;
           sfxAt('cloak', h);
         } },
-      { name: 'Blade Fan', icon: 'fan', cd: 9, mana: 45, unlock: 3,
+      { name: 'Blade Fan', icon: 'fan', cd: 9, mana: 45, unlock: 8,
         ai: { kind: 'line', range: 480, speed: 1400, radius: 18, cc: true, cone: 0.42 },
         desc: h => `Throw 5 blades. Each one deals ${spellDmg(h, 58, 12)} damage and slows. One enemy can be hit only once.`,
         cast(h, ax, ay) {
@@ -483,7 +507,7 @@ const HEROES = {
           }
           sfxAt('slice', h);
         } },
-      { name: 'Midnight', icon: 'skull', cd: 58, mana: 90, unlock: 6, ult: true,
+      { name: 'Midnight', icon: 'skull', cd: 58, mana: 90, unlock: 10, ult: true,
         ai: { kind: 'strike', range: 600 },
         desc: h => `Jump behind an enemy hero near the pointer. Deal ${spellDmg(h, 125, 27)} damage plus 25% of the health they have lost.`,
         ready: (h, ax, ay) => (strikeTarget(h, ax, ay) ? '' : 'No enemy hero close enough.'),
@@ -506,11 +530,11 @@ const HEROES = {
     id: 'medic', name: 'Juno', title: 'Night Nurse', role: 'support', color: '#8fdca0', skin: '#8d5a3e',
     look: { armor: '#ece6d6', cloth: '#2c5a4c', accent: '#8ce8a8', hair: '#1f1513', visor: '#c8f4cc' },
     blurb: 'Keeps the team alive with kind ghosts and quick hands. Best with friends.', tag: 'Helps teammates', bars: [2, 3, 5, 3],
-    base: { hp: 600, hpL: 80, mana: 400, manaL: 46, dmg: 52, dmgL: 3.7, atkCd: 0.95, range: 490, speed: 334, r: 28, projSpeed: 1150 },
+    base: { hp: 600, hpL: 80, mana: 400, manaL: 46, dmg: 52, dmgL: 3.7, atkCd: 0.95, range: 405, speed: 214, r: 28, projSpeed: 830 },
     build: ['cascade', 'sprint', 'virus', 'cloak', 'titan', 'overmind'], gadget: 'repair',
     passive: { name: 'House Call', icon: 'heal', desc: h => `You and teammates near you heal ${(2 + 0.5 * h.level).toFixed(1)} more health per second.` },
     abilities: [
-      { name: 'Holy Light', icon: 'line', cd: 5.5, mana: 45, unlock: 1,
+      { name: 'Holy Light', icon: 'line', cd: 5.5, mana: 45, unlock: 2,
         ai: { kind: 'line', range: 820, speed: 1400, radius: 24, heals: true },
         desc: h => `Hit the first enemy for ${spellDmg(h, 89, 18)} damage. The most hurt teammate near you (or you) heals ${spellDmg(h, 35, 9)}.`,
         cast(h, ax, ay) {
@@ -520,7 +544,7 @@ const HEROES = {
           if (t) { heal(t, amount, false, h); fxBeam(h.x, h.y, t.x, t.y, '#7dffc0', 6, 0.3); fxRing(t.x, t.y, 16, 60, 0.35, '#7dffc0', 5); }
           sfxAt('cast', h);
         } },
-      { name: 'Guardian Ghost', icon: 'shield', cd: 11, mana: 55, unlock: 2,
+      { name: 'Guardian Ghost', icon: 'shield', cd: 11, mana: 55, unlock: 5,
         ai: { kind: 'allyShield', range: 650 },
         desc: h => `Give a shield to the teammate closest to the pointer, or to yourself. It blocks ${spellDmg(h, 70, 20)} damage for 4 seconds and gives 20% speed.`,
         cast(h, ax, ay) {
@@ -530,7 +554,7 @@ const HEROES = {
           fxRing(t.x, t.y, 70, 38, 0.3, '#d8fff0', 6);
           sfxAt('buff', h);
         } },
-      { name: 'Flash Bulb', icon: 'aoeTarget', cd: 12, mana: 60, unlock: 3,
+      { name: 'Flash Bulb', icon: 'aoeTarget', cd: 12, mana: 60, unlock: 8,
         ai: { kind: 'aoeTarget', range: 680, radius: 165, delay: 0.55, cc: true },
         desc: h => `Throw a flash bulb from a newspaper camera. Enemies take ${spellDmg(h, 65, 13)} damage and are stunned for 0.9 seconds.`,
         cast(h, ax, ay) {
@@ -538,7 +562,7 @@ const HEROES = {
           spawnAoe({ src: h, x: p.x, y: p.y, r: 165, delay: 0.55, dmg: spellDmg(h, 65, 13), stun: 0.9, color: '200,255,230', style: 'flash' });
           sfxAt('throw', h);
         } },
-      { name: 'Second Wind', icon: 'team', cd: 62, mana: 110, unlock: 6, ult: true,
+      { name: 'Second Wind', icon: 'team', cd: 62, mana: 110, unlock: 10, ult: true,
         ai: { kind: 'teamHeal', radius: 800 },
         desc: h => `You and all teammates near you heal ${spellDmg(h, 170, 34)} health over 2 seconds and run 25% faster. Stuns and slows end.`,
         cast(h) {
@@ -558,11 +582,11 @@ const HEROES = {
     id: 'tech', name: 'Otto', title: 'Mad Inventor', role: 'ranged', color: '#d8b24a', skin: '#f0c49c',
     look: { armor: '#4a3a28', cloth: '#6e5a34', accent: '#ffd76a', hair: '#8a4b22', visor: '#fff0a8' },
     blurb: 'Builds turrets, pulls enemies together, and calls a death ray from the sky.', tag: 'Controls the area', bars: [4, 2, 4, 1],
-    base: { hp: 590, hpL: 78, mana: 370, manaL: 44, dmg: 50, dmgL: 3.4, atkCd: 0.95, range: 480, speed: 326, r: 29, projSpeed: 1200 },
+    base: { hp: 590, hpL: 78, mana: 370, manaL: 44, dmg: 50, dmgL: 3.4, atkCd: 0.95, range: 400, speed: 209, r: 29, projSpeed: 860 },
     build: ['cascade', 'sprint', 'overmind', 'virus', 'second', 'cloak'], gadget: 'barrier',
     passive: { name: 'Collector', icon: 'cell', desc: () => 'When an enemy ghoul falls near you, you get 10 spirit and 3 dollars.' },
     abilities: [
-      { name: 'Chain Shock', icon: 'bolt', cd: 7.5, mana: 45, unlock: 1,
+      { name: 'Chain Shock', icon: 'bolt', cd: 7.5, mana: 45, unlock: 2,
         ai: { kind: 'chain', range: 620 },
         desc: h => `Lightning hits the enemy closest to the pointer for ${spellDmg(h, 60, 13)} damage, then jumps to 3 more enemies.`,
         ready: (h, ax, ay) => (chainTarget(h, ax, ay, 620) ? '' : 'No enemy close enough.'),
@@ -571,7 +595,7 @@ const HEROES = {
           if (t) { h.facing = Math.atan2(t.y - h.y, t.x - h.x); chainLightning(h, h, t, spellDmg(h, 60, 13), 4, 0.85, 'spell'); }
           sfxAt('zap', h);
         } },
-      { name: 'Spark Coil', icon: 'turret', cd: 15, mana: 60, unlock: 2,
+      { name: 'Spark Coil', icon: 'turret', cd: 15, mana: 60, unlock: 5,
         ai: { kind: 'turret', range: 380 },
         desc: h => `Build an electric coil for 18 seconds. It shoots for ${spellDmg(h, 9, 2.3)} damage. You can have 2.`,
         cast(h, ax, ay) {
@@ -579,7 +603,7 @@ const HEROES = {
           makeTurret(h, p.x, p.y);
           sfxAt('build', h);
         } },
-      { name: 'Magnet Mine', icon: 'magnet', cd: 12, mana: 60, unlock: 3,
+      { name: 'Magnet Mine', icon: 'magnet', cd: 12, mana: 60, unlock: 8,
         ai: { kind: 'aoeTarget', range: 680, radius: 220, delay: 0.65, cc: true },
         desc: h => `After a short wait, pull enemies to the middle of an area. They take ${spellDmg(h, 60, 12)} damage and are slowed.`,
         cast(h, ax, ay) {
@@ -587,7 +611,7 @@ const HEROES = {
           spawnAoe({ src: h, x: p.x, y: p.y, r: 220, delay: 0.65, dmg: spellDmg(h, 60, 12), slow: 0.45, slowDur: 1.2, pull: 0.75, color: '255,210,61', style: 'magnet' });
           sfxAt('throw', h);
         } },
-      { name: 'Death Ray', icon: 'laser', cd: 60, mana: 110, unlock: 6, ult: true,
+      { name: 'Death Ray', icon: 'laser', cd: 60, mana: 110, unlock: 10, ult: true,
         ai: { kind: 'laser', range: 750, radius: 125 },
         desc: h => `A ray from the sky follows your pointer for 3.5 seconds. It deals ${spellDmg(h, 82, 20)} damage per second.`,
         cast(h, ax, ay) {
@@ -601,7 +625,7 @@ const HEROES = {
     id: 'dev', name: 'Ed', title: 'Star Novelist', role: 'ranged', color: '#d08a6a', skin: '#f0c8b0',
     look: { armor: '#4e4132', cloth: '#7c2a2c', accent: '#ff9f86', hair: '#33221b', visor: '#cfe6d0' },
     blurb: 'A famous novelist from Edinburgh. He must never talk about book VI. He talks about it all day.', tag: 'Fun and chaos', bars: [4, 2, 3, 4],
-    base: { hp: 650, hpL: 88, mana: 330, manaL: 36, dmg: 57, dmgL: 4.2, atkCd: 0.9, range: 475, speed: 338, r: 28, projSpeed: 1100 },
+    base: { hp: 650, hpL: 88, mana: 330, manaL: 36, dmg: 57, dmgL: 4.2, atkCd: 0.9, range: 395, speed: 216, r: 28, projSpeed: 790 },
     build: ['phase', 'cascade', 'gauntlet', 'overmind', 'virus', 'second'], gadget: 'overdrive',
     passive: { name: 'Wanted Level', icon: 'star', desc: () => 'You get a star for each kill, assist or Golem, up to 5. Each star: +3% damage and +2% speed, until you fall.' },
     // What he says. See quip() in game.js.
@@ -615,7 +639,7 @@ const HEROES = {
       back: ['Rain? I feel at home.', 'Second edition of me. Fewer mistakes.', 'You did not see the number on my book.', 'A secret chapter? Just type the number.'],
     },
     abilities: [
-      { name: 'Flying Haggis', icon: 'haggis', cd: 6, mana: 45, unlock: 1,
+      { name: 'Flying Haggis', icon: 'haggis', cd: 6, mana: 45, unlock: 2,
         ai: { kind: 'aoeTarget', range: 720, radius: 150, delay: 0.55, cc: true },
         desc: h => `Throw a hot haggis, a famous Scottish dish. It deals ${spellDmg(h, 80, 16)} damage in an area and slows enemies.`,
         cast(h, ax, ay) {
@@ -623,7 +647,7 @@ const HEROES = {
           spawnAoe({ src: h, x: p.x, y: p.y, r: 150, delay: 0.55, dmg: spellDmg(h, 80, 16), slow: 0.35, slowDur: 1.5, color: '232,150,84', style: 'haggis' });
           sfxAt('throw', h);
         } },
-      { name: 'Deadline', icon: 'can', cd: 14, mana: 45, unlock: 2,
+      { name: 'Deadline', icon: 'can', cd: 14, mana: 45, unlock: 5,
         ai: { kind: 'buff' },
         desc: h => `Drink very strong coffee. For 4 seconds you attack 50% faster, run 15% faster, and heal ${spellDmg(h, 55, 12)} health.`,
         cast(h) {
@@ -631,7 +655,7 @@ const HEROES = {
           fxRing(h.x, h.y, 20, 85, 0.4, '#c98a4a', 6); fxSparks(h.x, h.y, '#f0c890', 14, 240, 5);
           sfxAt('soda', h);
         } },
-      { name: 'Borrowed Car', icon: 'car', cd: 12, mana: 45, unlock: 3,
+      { name: 'Borrowed Car', icon: 'car', cd: 12, mana: 45, unlock: 8,
         ai: { kind: 'dash', range: 480, cc: true },
         desc: h => `Drive toward the pointer, also through walls. Enemies on your way take ${spellDmg(h, 62, 13)} damage and are slowed.`,
         cast(h, ax, ay) {
@@ -640,7 +664,7 @@ const HEROES = {
           Object.assign(h.dash, { cut: spellDmg(h, 62, 13), hit: new Set(), car: true, slow: 0.35 });
           sfxAt('honk', h);
         } },
-      { name: 'The Big Release', icon: 'release', cd: 58, mana: 100, unlock: 6, ult: true,
+      { name: 'The Big Release', icon: 'release', cd: 58, mana: 100, unlock: 10, ult: true,
         ai: { kind: 'aoeTarget', range: 800, radius: 280, delay: 1.5, cc: true },
         desc: h => `The first page slows enemies in an area. Then the book comes out, a little late: ${spellDmg(h, 200, 36)} damage and a 1 second stun.`,
         cast(h, ax, ay) {
@@ -655,11 +679,11 @@ const HEROES = {
     id: 'pilot', name: 'Efim', title: 'Sky Pilot', role: 'ranged', color: '#e08aa0', skin: '#ecb795',
     look: { armor: '#c9738a', cloth: '#f4ead6', accent: '#ff9fb4', hair: '#3a261f', visor: '#d8e6e4' },
     blurb: 'A pilot who brought the airport with him. Flies over walls, drops lost luggage, and calls a real plane.', tag: 'Flies over walls', bars: [4, 3, 3, 4],
-    base: { hp: 620, hpL: 83, mana: 340, manaL: 38, dmg: 54, dmgL: 3.9, atkCd: 0.92, range: 455, speed: 338, r: 30, projSpeed: 1250 },
+    base: { hp: 620, hpL: 83, mana: 340, manaL: 38, dmg: 54, dmgL: 3.9, atkCd: 0.92, range: 380, speed: 216, r: 30, projSpeed: 900 },
     build: ['phase', 'cascade', 'overmind', 'titan', 'virus', 'second'], gadget: 'overdrive',
     passive: { name: 'Runway', icon: 'runway', desc: h => `After a long walk you run 12% faster, and your next attack deals ${16 + 6 * h.level} extra damage.` },
     abilities: [
-      { name: 'Paper Plane', icon: 'paper', cd: 6.5, mana: 40, unlock: 1,
+      { name: 'Paper Plane', icon: 'paper', cd: 6.5, mana: 40, unlock: 2,
         ai: { kind: 'line', range: 800, speed: 1050, radius: 24, boom: true },
         desc: h => `Throw a paper plane. It explodes at the first enemy or at the end of its way, and deals ${spellDmg(h, 64, 13)} damage.`,
         cast(h, ax, ay) {
@@ -667,7 +691,7 @@ const HEROES = {
           spawnLine({ src: h, x: h.x, y: h.y, dx: d.x, dy: d.y, speed: 1050, range: 800, radius: 24, dmg: spellDmg(h, 64, 13), boom: 125, style: 'paper', color: '#ffb8c4' });
           sfxAt('paper', h);
         } },
-      { name: 'Takeoff', icon: 'takeoff', cd: 16, mana: 60, unlock: 2,
+      { name: 'Takeoff', icon: 'takeoff', cd: 16, mana: 60, unlock: 5,
         ai: { kind: 'dash', range: 520, cc: true },
         desc: h => `Fly over walls. Nothing can hit you in the air. Where you land, enemies take ${spellDmg(h, 50, 11)} damage and are slowed.`,
         cast(h, ax, ay) {
@@ -681,7 +705,7 @@ const HEROES = {
           fxRing(h.x, h.y, 20, 110, 0.35, '#ffd0e8', 6); fxSmoke(h.x, h.y, 4, 70);
           sfxAt('takeoff', h);
         } },
-      { name: 'Lost Luggage', icon: 'luggage', cd: 12, mana: 60, unlock: 3,
+      { name: 'Lost Luggage', icon: 'luggage', cd: 12, mana: 60, unlock: 8,
         ai: { kind: 'aoeTarget', range: 690, radius: 170, delay: 0.7, cc: true },
         desc: h => `After a short wait, suitcases fall on an area. Enemies take ${spellDmg(h, 68, 14)} damage and are stunned for 0.8 seconds.`,
         cast(h, ax, ay) {
@@ -689,7 +713,7 @@ const HEROES = {
           spawnAoe({ src: h, x: p.x, y: p.y, r: 170, delay: 0.7, dmg: spellDmg(h, 68, 14), stun: 0.8, color: '255,143,200', style: 'luggage' });
           sfxAt('throw', h);
         } },
-      { name: 'Low Pass', icon: 'plane', cd: 60, mana: 110, unlock: 6, ult: true,
+      { name: 'Low Pass', icon: 'plane', cd: 60, mana: 110, unlock: 10, ult: true,
         ai: { kind: 'line', range: 1200, speed: 800, radius: 125, pierce: true, cc: true },
         desc: h => `A big plane flies low over the street. It deals ${spellDmg(h, 175, 31)} damage and slows enemies. You and teammates under it get a shield (${spellDmg(h, 70, 16)}).`,
         cast(h, ax, ay) {
@@ -703,7 +727,7 @@ const HEROES = {
     id: 'charmer', name: 'Ilya', title: 'Certified Charmer', role: 'ranged', color: '#e0485a', skin: '#efc3ab',
     look: { armor: '#e4d8c0', cloth: '#1a1614', accent: '#ff5464', hair: '#3d2b20', visor: '#a9c4cc' },
     blurb: 'Women love him. Enemies feel his hammer of love.', tag: 'Charm and chaos', bars: [3, 2, 5, 3],
-    base: { hp: 640, hpL: 87, mana: 350, manaL: 40, dmg: 57, dmgL: 4.2, atkCd: 0.9, range: 475, speed: 336, r: 28, projSpeed: 1100 },
+    base: { hp: 640, hpL: 87, mana: 350, manaL: 40, dmg: 57, dmgL: 4.2, atkCd: 0.9, range: 395, speed: 215, r: 28, projSpeed: 790 },
     build: ['phase', 'cascade', 'overmind', 'sprint', 'virus', 'second'], gadget: 'barrier',
     passive: { name: 'Full of Love', icon: 'heart', desc: () => 'Kills, assists and charmed heroes put hearts on your hammer (up to 5). Each: +3% damage, until you fall.' },
     quips: {
@@ -716,7 +740,7 @@ const HEROES = {
       back: ['Did you miss me? Of course.', 'Sorry, I was fixing my hair.', 'I am back. You may clap now.'],
     },
     abilities: [
-      { name: 'Pick-up Line', icon: 'pickup', cd: 5.5, mana: 40, unlock: 1,
+      { name: 'Pick-up Line', icon: 'pickup', cd: 5.5, mana: 40, unlock: 2,
         ai: { kind: 'line', range: 820, speed: 1150, radius: 26, cc: true },
         desc: h => `Say something terrible. The first enemy who hears it takes ${spellDmg(h, 86, 18)} damage and is slowed.`,
         cast(h, ax, ay) {
@@ -724,7 +748,7 @@ const HEROES = {
           spawnLine({ src: h, x: h.x, y: h.y, dx: d.x, dy: d.y, speed: 1150, range: 820, radius: 26, dmg: spellDmg(h, 86, 18), slow: 0.35, slowDur: 1.5, style: 'heart', color: '#ff4d67' });
           sfxAt('kiss', h);
         } },
-      { name: 'Moonwalk', icon: 'moonwalk', cd: 11, mana: 35, unlock: 2,
+      { name: 'Moonwalk', icon: 'moonwalk', cd: 11, mana: 35, unlock: 5,
         ai: { kind: 'dash', range: 380 },
         desc: () => 'Slide backwards toward the pointer, also through walls. Then you attack 45% faster for 4 seconds.',
         cast(h, ax, ay) {
@@ -734,7 +758,7 @@ const HEROES = {
           addBuff(h, { id: 'smooth', dur: 4, atkSpeed: 0.45 });
           sfxAt('slide', h);
         } },
-      { name: 'The Wink', icon: 'wink', cd: 12, mana: 60, unlock: 3,
+      { name: 'The Wink', icon: 'wink', cd: 12, mana: 60, unlock: 8,
         ai: { kind: 'aoeTarget', range: 640, radius: 160, delay: 0.55, cc: true },
         desc: h => `Wink at an area. Enemies take ${spellDmg(h, 70, 14)} damage, fall in love, and only walk to you for 1.2 seconds.`,
         cast(h, ax, ay) {
@@ -742,7 +766,7 @@ const HEROES = {
           spawnAoe({ src: h, x: p.x, y: p.y, r: 160, delay: 0.55, dmg: spellDmg(h, 70, 14), charm: 1.2, color: '255,95,130', style: 'wink' });
           sfxAt('whistle', h);
         } },
-      { name: 'Hammer of Love', icon: 'hammer', cd: 58, mana: 100, unlock: 6, ult: true,
+      { name: 'Hammer of Love', icon: 'hammer', cd: 58, mana: 100, unlock: 10, ult: true,
         ai: { kind: 'aoeTarget', range: 780, radius: 270, delay: 1.05, cc: true },
         desc: h => `A giant hammer falls from the sky. It deals ${spellDmg(h, 200, 36)} damage and stuns for 1 second. Your fans love it.`,
         cast(h, ax, ay) {

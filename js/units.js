@@ -499,22 +499,23 @@ function drawPowers() {
 }
 
 /* ---------- attacks ---------- */
+const bullet = p => p.type === 'homing' || p.style === 'shot';         // basic attacks: at a ghoul, or straight
 function drawProjectiles() {
   ctx.lineCap = 'round';
   for (const p of state.projectiles) {
-    if (p.type === 'homing' && p.look === 'charmer') {      // a flying rose
+    if (bullet(p) && p.look === 'charmer') {      // a flying rose
       const a = p.a || 0; ctx.globalCompositeOperation = 'lighter'; line(p.x - Math.cos(a) * 46, p.y - Math.sin(a) * 46, p.x, p.y, rgba(p.color, 0.35), 9); ctx.globalCompositeOperation = 'source-over';
       drawRose(p.x, p.y, a, p.crit ? 11 : 8); glow(p.x, p.y, 32, p.color, 0.5);
       continue;
     }
-    if (p.type === 'homing' && p.look === 'dev') {          // a flying book
+    if (bullet(p) && p.look === 'dev') {          // a flying book
       const q = clock() * 12 + p.x * 0.02, R = p.crit ? 15 : 11, a = p.a || 0;
       ctx.globalCompositeOperation = 'lighter'; line(p.x - Math.cos(a) * 44, p.y - Math.sin(a) * 44, p.x, p.y, rgba(p.color, 0.4), 9); ctx.globalCompositeOperation = 'source-over';
       drawBook(p.x, p.y, R, q, '#7c2a2c');
       glow(p.x, p.y, 32, p.color, 0.6);
       continue;
     }
-    if (p.type === 'homing') {
+    if (bullet(p)) {
       const a = p.a || 0, l = p.big ? 60 : p.look === 'archer' ? 46 : p.look === 'hero' ? 30 : 26, w = p.big ? 9 : p.crit ? 7 : 4, x1 = p.x - Math.cos(a) * l, y1 = p.y - Math.sin(a) * l;
       ctx.globalCompositeOperation = 'lighter'; line(x1, y1, p.x, p.y, rgba(p.color, 0.35), w * 2.6); line(lerp(x1, p.x, 0.3), lerp(y1, p.y, 0.3), p.x, p.y, p.color, w); line(lerp(x1, p.x, 0.6), lerp(y1, p.y, 0.6), p.x, p.y, '#ffffff', w * 0.5); ctx.globalCompositeOperation = 'source-over';
       glow(p.x, p.y, p.big ? 60 : 30, p.color, 0.7);
@@ -630,9 +631,20 @@ function drawFx(under) {
 }
 
 /* ---------- help for the player: ranges, aim, marks ---------- */
+// The way of a basic attack: a line that ends at a wall, or the half circle of a close fighter.
+function drawShotAim(p) {
+  const m = aimPoint(), a = Math.atan2(m.y - p.y, m.x - p.x), dx = Math.cos(a), dy = Math.sin(a), ready = p.atkTimer <= 0 ? 1 : 0.6;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.translate(p.x, p.y); ctx.rotate(a); ctx.strokeStyle = `rgba(255,248,232,${0.75 * ready})`; ctx.fillStyle = `rgba(255,248,232,${0.2 * ready})`; ctx.lineWidth = 2;
+  if (p.projSpeed) {
+    let L = p.range + 20; for (let d = 20; d < L; d += 12) if (inWall(p.x + dx * d, p.y + dy * d, 0)) { L = d; break; }
+    ctx.fillRect(p.r, -SHOT_R, L - p.r, SHOT_R * 2); ctx.strokeRect(p.r, -SHOT_R, L - p.r, SHOT_R * 2);
+  } else { ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, p.range + 14, -SWING, SWING); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+}
 function drawAim(p, i) {
+  if (i === ATTACK) { if (performance.now() - ui.aimSince > 130) drawShotAim(p); return; }
   const slot = i < 4 ? p.def.abilities[i] : null, a = slot ? slot.ai : { kind: p.gadget === 'blink' ? 'dash' : 'aoeSelf', range: GADGETS[p.gadget].range, radius: GADGETS[p.gadget].radius };
-  const ok = slot ? canCast(p, i) : p.gadgetCd <= 0, c = ok ? '240,214,150' : '232,84,70', m = mouseWorld(), an = Math.atan2(m.y - p.y, m.x - p.x), d = Math.hypot(m.x - p.x, m.y - p.y);
+  const ok = slot ? canCast(p, i) : p.gadgetCd <= 0, c = ok ? '240,214,150' : '232,84,70', m = aimPoint(), an = Math.atan2(m.y - p.y, m.x - p.x), d = Math.hypot(m.x - p.x, m.y - p.y);
   ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = `rgba(${c},.9)`; ctx.fillStyle = `rgba(${c},.18)`; ctx.lineWidth = 3;
   const reach = r => { ctx.strokeStyle = `rgba(${c},.4)`; ctx.setLineDash([12, 12]); circle(p.x, p.y, r); ctx.stroke(); ctx.setLineDash([]); ctx.strokeStyle = `rgba(${c},.9)`; };
   if (a.kind === 'line' || a.kind === 'dash') {
@@ -652,26 +664,18 @@ function drawOverlays() {
   if (p && p.alive && !state.over) {
     // warn about enemy towers that can reach the player soon
     if (!isBlackout()) for (const s of structuresOf(DUSK)) {
-      if (!s.alive || dist(s, p) > s.range + 320) continue;
+      if (!s.alive || dist(s, p) > s.range + 200 || !guards(s, p)) continue;
       const hot = s.target === p;
-      ctx.strokeStyle = hot ? 'rgba(255,60,80,.9)' : 'rgba(255,90,70,.3)'; ctx.lineWidth = hot ? 5 : 3; ctx.setLineDash([20, 14]); ctx.lineDashOffset = -time * (hot ? 90 : 18); circle(s.x, s.y, s.range); ctx.stroke(); ctx.setLineDash([]);
+      ctx.save(); if (s.lane !== null) { ctx.beginPath(); ctx.rect(s.x - s.range - 10, s.y - LANE_GAP / 2, s.range * 2 + 20, LANE_GAP); ctx.clip(); }          // it guards only its own road
+      ctx.strokeStyle = hot ? 'rgba(255,60,80,.9)' : 'rgba(255,90,70,.3)'; ctx.lineWidth = hot ? 5 : 3; ctx.setLineDash([20, 14]); ctx.lineDashOffset = -time * (hot ? 90 : 18); circle(s.x, s.y, s.range); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
       if (hot) line(px(s.x, 133), py(s.y, 133), p.x, p.y, 'rgba(255,60,80,.55)', 3);
     }
     if (ui.previewRange) { ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 3; ctx.setLineDash([8, 8]); circle(p.x, p.y, ui.previewRange); ctx.stroke(); ctx.setLineDash([]); }
-    if (ui.amove) { ctx.strokeStyle = 'rgba(255,90,110,.6)'; ctx.lineWidth = 2.5; circle(p.x, p.y, p.range + 20); ctx.stroke(); }
     if (ui.aim >= 0) drawAim(p, ui.aim);
-    const t = p.attackTarget;
-    if (t && t.alive && !p.autoTarget) brackets(t, '#ff5a48', 12);
     const f = state.units.filter(u => u.kind === 'hero' && u.hidden && u === p)[0];
     if (f) { ctx.font = `600 16px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#f3eee2'; ctx.fillText('Hidden', p.x, p.y + p.r + 34); }
   }
   if (ui.hover && ui.hover.alive) brackets(ui.hover, 'rgba(255,255,255,.85)', 8);
-  const m = ui.marker;
-  if (m) {
-    const k = (performance.now() - m.at) / 420;
-    if (k >= 1) ui.marker = null;
-    else { ctx.globalAlpha = 1 - k; const c = m.attack ? '#ff5a48' : '#e9d9a6'; for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + Math.PI / 4, d = 34 * (1 - k) + 8; ctx.save(); ctx.translate(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d); ctx.rotate(a + Math.PI); shape([9, 0, -7, -8, -7, 8], c); ctx.restore(); } ctx.globalAlpha = 1; }
-  }
 }
 function brackets(u, color, pad) {
   const r = u.r + pad; ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineCap = 'butt';

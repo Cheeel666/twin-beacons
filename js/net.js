@@ -9,7 +9,7 @@
    host to guest:  room, start, snap, stop, old, full, moved, beat, bye
    guest to host:  hello, pick, order, beat, bye
    ===================================================================== */
-const NET_VERSION = 9;                // change it when the messages change, so different versions do not play together
+const NET_VERSION = 10;                // change it when the messages change, so different versions do not play together
 const SNAP_EVERY = 1 / 30;            // seconds between two pictures of the match
 const LOST_AFTER = 12000;             // ms without any message: the other side is gone
 const SLOW_JOIN = 12000;             // ms: when a guest gets advice, because the friend does not answer
@@ -185,7 +185,7 @@ function dropGuest(conn) {
   conn.close();
   if (net.on && !state.over && h) {   // a bot plays this hero now
     const name = g.nick || 'Your friend';
-    h.guest = null; h.left = true; h.ai = makeAi(state.mateCfg, h.slot); h.flow = newFlow(); h.steer = null; h.fire = false; h.offer = null;
+    h.guest = null; h.left = true; h.ai = makeAi(state.mateCfg, h.slot); h.flow = newFlow(); h.steer = null; h.wish = null; h.offer = null;
     while (h.modPicks > 0) { h.modPicks--; addMod(h, rollMods(h, 1)[0]); }
     tellAll(() => { setNick(h.slot, ''); toast(`${name} left. A bot plays ${h.def.name} now.`); });
   }
@@ -491,12 +491,11 @@ function takeSnap(s, quiet) {
 // The guest's own hero does not wait for the host: it starts to walk at once.
 // We remember where it was (past). When a picture comes from the host, we compare it with the place where our hero was
 // at the same time after the same order. The difference (ex, ey) goes away in small steps, so the hero does not jump.
-const ahead = { on: false, x: 0, y: 0, realX: 0, realY: 0, hostX: null, hostY: null, ex: 0, ey: 0, cx: 0, cy: 0, speed: 0, go: null, steer: null, chase: 0, past: [], no: 0, sent: [], got: null };          // no, sent: the number of the last order, and when we sent the orders. got: the last one that the host has
-function startAhead(p) { Object.assign(ahead, { on: true, x: p.x, y: p.y, realX: p.x, realY: p.y, ex: 0, ey: 0, cx: 0, cy: 0, speed: p.speed, go: null, steer: null, chase: 0, past: [] }); }
+const ahead = { on: false, x: 0, y: 0, realX: 0, realY: 0, hostX: null, hostY: null, ex: 0, ey: 0, cx: 0, cy: 0, speed: 0, steer: null, past: [], no: 0, sent: [], got: null };          // no, sent: the number of the last order, and when we sent the orders. got: the last one that the host has
+function startAhead(p) { Object.assign(ahead, { on: true, x: p.x, y: p.y, realX: p.x, realY: p.y, ex: 0, ey: 0, cx: 0, cy: 0, speed: p.speed, steer: null, past: [] }); }
 function plan(kind, [x, y]) {
-  if (!['go', 'steer', 'stop', 'attack', 'sweep', 'home'].includes(kind)) return;
-  ahead.go = kind === 'go' ? groundPoint({ x, y }) : null; ahead.chase = kind === 'attack' ? x : 0;
-  const len = kind === 'steer' ? Math.hypot(x, y) : 0; ahead.steer = len > 0.01 ? { x: x / len, y: y / len } : null;
+  if (kind !== 'steer') return;
+  const len = Math.hypot(x, y), k = len > 1 ? 1 / len : 1; ahead.steer = len > 0.05 ? { x: x * k, y: y * k } : null;          // the same rule as in ORDERS.steer
 }
 function compare(m) {
   const row = state.player && (m.u || []).find(r => r[0] === state.player.id);
@@ -517,17 +516,13 @@ function walkAhead(p, dt) {
   if (!p.alive) { startAhead(p); return; }
   const far = Math.hypot(ahead.ex, ahead.ey), k = far > 220 ? 1 : 1 - Math.exp(-dt * (far > 70 ? 12 : 6)), fx = ahead.ex * k, fy = ahead.ey * k;          // very far: a jump or a teleport
   ahead.x += fx; ahead.y += fy; ahead.cx += fx; ahead.cy += fy; ahead.ex -= fx; ahead.ey -= fy;
-  const x = ahead.x, y = ahead.y, t = ahead.chase && sight.units.get(ahead.chase);
-  if (ahead.chase && (!t || !t.alive || t.hidden)) ahead.chase = 0;
-  p.x = x; p.y = y;
-  if (!stunned(p) && !p.dash && (ahead.steer || ahead.go || ahead.chase)) {
-    const { buffs, mods, speed } = p;
-    p.buffs = []; p.mods = null; p.speed = ahead.speed;          // the host knows the real speed
-    if (ahead.steer) stepToward(p, x + ahead.steer.x * 300, y + ahead.steer.y * 300, dt);
-    else if (ahead.go) { if (walkTo(p, ahead.go.x, ahead.go.y, dt)) ahead.go = null; }
-    else if (!inRange(p, t)) walkTo(p, t.x, t.y, dt, p.range + t.r - 4);
-    Object.assign(p, { buffs, mods, speed });
-    const free = freeSpot(p.x, p.y, WALK_PAD - 6); p.x = free.x; p.y = free.y;          // not through walls
+  p.x = ahead.x; p.y = ahead.y;
+  if (ahead.steer && !stunned(p) && !p.dash) {          // the same as playerStep. The host knows the real speed
+    const step = ahead.speed * dt;
+    p.x += ahead.steer.x * step; p.y += ahead.steer.y * step;
+    if (p.swing <= 0) p.facing = Math.atan2(ahead.steer.y, ahead.steer.x);
+    p.moving = true; p.walk += step * Math.hypot(ahead.steer.x, ahead.steer.y);
+    const free = freeSpot(p.x, p.y, 26); p.x = free.x; p.y = free.y;          // not through walls
   }
   ahead.x = p.x; ahead.y = p.y;
   const now = performance.now();
@@ -552,7 +547,7 @@ function guestStep(dt) {
       const u = sight.units.get(id);
       if (!u || !isSoft(u) || u.isNew || Math.hypot(x - u.sx, y - u.sy) > 260) continue;                // a jump: do not slide
       const nx = lerp(u.sx, x, k), ny = lerp(u.sy, y, k), turn = Math.atan2(Math.sin(facing - u.sf), Math.cos(facing - u.sf));
-      if (u.moving && (u !== self || !(ahead.steer || ahead.go || ahead.chase))) u.walk += Math.hypot(nx - u.x, ny - u.y);
+      if (u.moving && (u !== self || !ahead.steer)) u.walk += Math.hypot(nx - u.x, ny - u.y);
       u.x = nx; u.y = ny; u.facing = u.sf + turn * k;
     }
     for (const [id, x, y] of next.s || []) { const p = sight.shots.get(id); if (p) { p.x = lerp(p.sx, x, k); p.y = lerp(p.sy, y, k); } }
@@ -580,7 +575,7 @@ function guestStep(dt) {
   layTrails();
   for (const s of state.projectiles) if (s.type === 'line') { s.x += s.dx * s.speed * dt; s.y += s.dy * s.speed * dt; s.traveled += s.speed * dt; }
   for (const a of state.aoes) { a.t += dt; if (a.src && a.src.alive) { a.x = a.src.x; a.y = a.src.y; } }
-  if (state.lasers.some(l => l.src === p.id) && performance.now() - sight.aimAt > 60) { sight.aimAt = performance.now(); const m = mouseWorld(); sendOrder('aim', [m.x, m.y]); }
+  if (state.lasers.some(l => l.src === p.id) && performance.now() - sight.aimAt > 60) { sight.aimAt = performance.now(); const m = laserAim(); sendOrder('aim', [m.x, m.y]); }
 }
 
 // The match with friends moves one step. Called from the main loop, or from the timer in a hidden tab.

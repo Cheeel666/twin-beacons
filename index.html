@@ -10,11 +10,11 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="fonts/fonts.css">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=10">
 </head>
 <body>
 
-<canvas id="game" tabindex="0" aria-label="Battlefield. Use the mouse to move and attack."></canvas>
+<canvas id="game" tabindex="0" aria-label="Battlefield. Walk with W A S D. Aim with the mouse and click to attack."></canvas>
 <canvas id="fx" aria-hidden="true"></canvas>
 
 <div id="hud" hidden>
@@ -61,6 +61,8 @@
     <div class="abilities" id="abilities"></div>
     <div class="items" id="items"></div>
   </div>
+
+  <div id="sticks" hidden aria-hidden="true"><div class="stick" id="stickMove"><i></i></div><div class="stick attack" id="stickAttack"><i></i></div></div>
 
   <div id="tooltip" hidden></div>
 
@@ -146,22 +148,22 @@
 <div id="settings" class="cover" hidden></div>
 <div id="career" class="cover" hidden></div>
 
-<script src="js/data.js"></script>
-<script src="js/game.js"></script>
-<script src="js/twin.js"></script>
-<script src="js/street.js"></script>
-<script src="js/bots.js"></script>
-<script src="js/orders.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/post.js"></script>
-<script src="js/world.js"></script>
-<script src="js/units.js"></script>
-<script src="js/juice.js"></script>
-<script src="js/portraits.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/relay.js?v=9"></script>
-<script src="js/net.js?v=9"></script>
-<script src="js/pwa.js"></script>
-<script src="js/main.js"></script>
+<script src="js/data.js?v=10"></script>
+<script src="js/game.js?v=10"></script>
+<script src="js/twin.js?v=10"></script>
+<script src="js/street.js?v=10"></script>
+<script src="js/bots.js?v=10"></script>
+<script src="js/orders.js?v=10"></script>
+<script src="js/audio.js?v=10"></script>
+<script src="js/post.js?v=10"></script>
+<script src="js/world.js?v=10"></script>
+<script src="js/units.js?v=10"></script>
+<script src="js/juice.js?v=10"></script>
+<script src="js/portraits.js?v=10"></script>
+<script src="js/ui.js?v=10"></script>
+<script src="js/relay.js?v=10"></script>
+<script src="js/net.js?v=10"></script>
+<script src="js/pwa.js?v=10"></script>
+<script src="js/main.js?v=10"></script>
 </body>
 </html>

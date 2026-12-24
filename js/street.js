@@ -93,7 +93,7 @@ function updateTrails() {
    ===================================================================== */
 function addFlow(h, v) {
   const f = h.flow;
-  if (!isPerson(h) || !h.alive) return;
+  if (!isPerson(h) || !h.alive || h.level < UNLOCK.swing) return;
   f.v = Math.min(112, f.v + v); f.last = state.time;
   const rank = FLOW.reduce((n, r, i) => (f.v >= r.at ? i : n), 0);
   if (rank > f.rank) { f.rank = rank; forPlayer(h, () => rankUp(rank)); }
@@ -187,7 +187,7 @@ function updateNight(dt) {
     n.wave++; n.on = true; n.time = 0; n.queue.push(...NIGHT.list(n.wave, team));
     const hunters = NIGHT.hunters(n.wave, team);
     for (let i = 0; i < hunters; i++) addHunter(n.wave, i);
-    announce(`Wave ${n.wave}`, hunters ? (hunters > 1 ? `${hunters} enemy heroes come with it` : 'An enemy hero comes with it') : n.wave % 5 === 0 ? 'A Warden leads them' : 'Protect the Beacon', n.wave % 5 === 0 || hunters ? 'bad' : 'dark');
+    announce(`Wave ${n.wave}`, hunters ? (hunters > 1 ? `${hunters} enemy heroes come with it` : 'An enemy hero comes with it') : n.wave % 5 === 0 ? 'A Warden leads them' : n.wave === 3 ? 'Now they use the north and the south road' : n.wave === 6 ? 'Now they come on all three roads' : 'Protect the Beacon', n.wave % 5 === 0 || hunters ? 'bad' : 'dark');
   }
   n.time += dt; n.spawnT -= dt;
   if (n.queue.length && n.spawnT <= 0) { n.spawnT = Math.max(0.12, 0.4 - n.wave * 0.012); nightSpawn(n.queue.shift(), n.wave); }
@@ -199,11 +199,11 @@ function updateNight(dt) {
   n.next = NIGHT.pause;
   const b = state.struct[DAWN].beacon, prize = 70 + 22 * n.wave;
   b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.06);
-  for (const h of state.heroes) if (h.team === DAWN) { earn(h, prize); if (n.wave % 2 || n.wave < 3) giveModPick(h); }
+  for (const h of state.heroes) if (h.team === DAWN) { earn(h, prize); if (h.level > UNLOCK.pact && n.wave % 2) giveModPick(h); }
   announce(`Wave ${n.wave} cleared`, `+${prize} dollars. Your Beacon repairs itself a little`, 'good');
 }
 function nightSpawn(type, wave) {
-  const x = NIGHT.spawnX + rand(0, 160), off = rand(-95, 95), k = NIGHT.grow(wave) * (NIGHT_SKILL[state.diff] || 1) * (state.size > 1 ? NIGHT.tough : 1), c = makeCreep(type, DUSK, x, laneY(x) + off, off);
+  const x = NIGHT.spawnX + rand(0, 160), off = rand(-80, 80), lane = pick(NIGHT.lanes(wave)), k = NIGHT.grow(wave) * (NIGHT_SKILL[state.diff] || 1) * (state.size > 1 ? NIGHT.tough : 1), c = makeCreep(type, DUSK, x, laneY(x, lane) + off, off, lane);
   c.maxHp = c.hp = Math.round(c.maxHp * k * (type === 'warden' ? 0.8 : 1)); c.dmg *= Math.pow(k, 0.8); c.gold = Math.round(c.gold * 0.8);
   if (type === 'melee' || type === 'scrap') c.speed *= 1 + Math.min(0.3, wave * 0.012);
   fxRing(c.x, c.y, 50, 10, 0.3, TEAM[DUSK].main, 4);

@@ -19,8 +19,15 @@ if (!DIFFS[sel.diff]) sel.diff = 'normal';
 if (sel.size) { sel.type = sel.size === 3 ? 'team' : 'duel'; delete sel.size; }      // choice saved by an older version
 if (!MODES[sel.type]) sel.type = 'duel';
 // What is written on the keys. slot: 0-3 abilities, 4 gadget, 5 stim, 6 Twin
-const KEY_NAMES = { mouse: ['Q', 'W', 'E', 'R', 'D', 'F', 'Space'], keys: ['Q', 'E', 'F', 'R', 'Shift', 'C', 'Space'] };
-const keyName = slot => (KEY_NAMES[settings.control] || KEY_NAMES.mouse)[slot];
+const KEY_NAMES = ['Q', 'E', 'F', 'R', 'Shift', 'C', 'Space'];
+const keyName = slot => KEY_NAMES[slot];
+// A short text: how to use an ability, the relic (4), the flask (5) or the Twin (6).
+function howTo(slot) {
+  const aim = slot < 5 && !NO_AIM.includes(slotKind(slot));
+  if (sticksOn()) return aim ? 'Drag its button to aim, then let go.' : 'Tap its button.';
+  return aim ? `Hold ${keyName(slot)} to aim, then let go.` : `Press ${keyName(slot)}.`;
+}
+const needOf = slot => (slot < 4 ? state.player.def.abilities[slot].unlock : [UNLOCK.relic, UNLOCK.flask, UNLOCK.twin][slot - 4]);        // the level that opens a button
 const myGadget = () => (GADGETS[sel.gadgets[sel.hero]] ? sel.gadgets[sel.hero] : HEROES[sel.hero].gadget);
 const myPaint = () => (PAINTS[sel.paints[sel.hero]] && PAINTS[sel.paints[sel.hero]].level <= career.level ? sel.paints[sel.hero] : 'factory');
 const repName = level => REP_NAMES[Math.min(REP_NAMES.length - 1, Math.floor((level - 1) / 2))];
@@ -91,12 +98,14 @@ function buildHud() {
   for (const id of ['abilities', 'items', 'shopUpgrades', 'shopParts', 'feed', 'shopInfo', 'modRow', 'coach']) el[id].innerHTML = '';
   el.portrait.innerHTML = faceOf(p.def.id, p.look); el.heroName.textContent = p.def.name;
   const key = (cls, icon, k, cost, name, tip, range, use) => {
-    const b = button('ability ' + cls, `<span class="ic">${svg(icon)}</span><i class="mask"></i><span class="key">${k}</span><span class="cost">${cost}</span><span class="num"></span>`, el.abilities, () => { use(); canvas.focus(); });
+    const b = button('ability ' + cls, `<span class="ic">${svg(icon)}</span><i class="mask"></i><span class="key">${k}</span><span class="cost">${cost}</span><span class="num"></span>`, el.abilities, () => {});
+    dragButton(b, abilityEls.length, use);
     b.setAttribute('aria-label', `${name}, key ${k}`); tipOn(b, tip, range);
     abilityEls.push({ root: b, mask: b.querySelector('.mask'), num: b.querySelector('.num'), cost: b.querySelector('.cost') });
   };
   const pv = p.def.passive, pb = make('div', 'ability passive', `<span class="ic">${svg(pv.icon)}</span>`, el.abilities);
-  tipOn(pb, () => `<b>${pv.name}</b> <i>always on</i><p>${pv.desc(p)}</p>`);
+  pb.id = 'talent'; el.talent = pb;
+  tipOn(pb, () => `<b>${pv.name}</b> <i>your talent, always on</i><p>${pv.desc(p)}</p>`);
   p.def.abilities.forEach((ab, i) => key(ab.ult ? 'ult' : '', ab.icon, keyName(i), ab.mana, ab.name,
     () => `<b>${ab.name}</b> <kbd>${keyName(i)}</kbd><p>${ab.desc(p)}</p><small>Spirit ${ab.mana} · ready again after ${cooldownOf(p, ab).toFixed(1).replace('.0', '')} s${p.level < ab.unlock ? ' · unlocks at level ' + ab.unlock : ''}</small>`,
     ab.ai.range || ab.ai.radius, () => { const a = smartAim(p, ab.ai); order('cast', i, a.x, a.y); }));
@@ -120,7 +129,7 @@ function buildHud() {
   };
   UPGRADE_ORDER.forEach(id => tile(id, el.shopUpgrades)); PART_ORDER.forEach(id => tile(id, el.shopParts));
   showItem(p.def.build[0]);
-  for (const [node, team] of [[el.pipsDawn, DAWN], [el.pipsDusk, DUSK]]) node.innerHTML = team === DAWN ? '<i class="big"></i><i></i><i></i>' : '<i></i><i></i><i class="big"></i>';
+  for (const [node, team] of [[el.pipsDawn, DAWN], [el.pipsDusk, DUSK]]) node.innerHTML = team === DAWN ? '<i class="big"></i><i class="gate"></i><i></i><i></i><i></i>' : '<i></i><i></i><i></i><i class="gate"></i><i class="big"></i>';
   // hero pictures at the top (3v3 and 5v5)
   const team = state.size > 1;
   el.roster.hidden = !team; el.roster.classList.toggle('many', state.size > 3); el.roster.innerHTML = ''; chipEls = [];
@@ -163,10 +172,15 @@ function updateHud() {
     set('an' + i, locked ? 'Lv ' + locked : cd > 0 ? (cd < 1 ? cd.toFixed(1) : String(Math.ceil(cd))) : '', v => { a.num.textContent = v; });
   };
   p.def.abilities.forEach((ab, i) => slot(i, p.cds[i], cooldownOf(p, ab), p.level < ab.unlock ? ab.unlock : 0, p.mana < ab.mana));
-  const live = liveTwin(p);
-  slot(4, p.gadgetCd, gadgetCdOf(p)); slot(6, live ? 0 : p.twinCd * (state.rules.cd || 1), twinCdOf(p) * (state.rules.cd || 1));
+  // A new player sees only what is open now, and the next button that comes.
+  const soon = Math.min(...abilityEls.map((q, i) => needOf(i)).filter(n => n > p.level));
+  abilityEls.forEach((q, i) => { const need = needOf(i); set('off' + i, need > soon, v => q.root.classList.toggle('off', v)); set('new' + i, need === p.level && p.level > 1, v => q.root.classList.toggle('new', v)); });
+  set('seeTalent', p.level >= UNLOCK.talent, v => { el.talent.hidden = !v; }); set('seeTape', p.level >= UNLOCK.twin, v => { el.tape.hidden = !v; });
+  set('seeShop', p.level >= UNLOCK.shop, v => { el.shopBtn.hidden = !v; el.items.hidden = !v; }); set('seeMana', p.level >= p.def.abilities[0].unlock, v => { el.manaFill.parentNode.style.visibility = v ? '' : 'hidden'; });
+  const live = liveTwin(p), lock = i => (p.level < needOf(i) ? needOf(i) : 0);
+  slot(4, p.gadgetCd, gadgetCdOf(p), lock(4)); slot(6, live ? 0 : p.twinCd * (state.rules.cd || 1), twinCdOf(p) * (state.rules.cd || 1), lock(6));
   set('twl', !!live, v => { abilityEls[6].root.classList.toggle('live', v); abilityEls[6].cost.textContent = v ? 'Swap' : ''; });
-  slot(5, p.stims > 0 ? p.stimCd : 0, STIM.cd, 0, p.stims <= 0);
+  slot(5, p.stims > 0 ? p.stimCd : 0, STIM.cd, lock(5), p.stims <= 0);
   set('stims', p.stims, v => { abilityEls[5].cost.textContent = v; });
   cache.built = true;
   for (let i = 0; i < 6; i++) set('it' + i, p.items[i] || '', v => { slotEls[i].innerHTML = v ? svg(v) : ''; slotEls[i].classList.toggle('up', !!(v && ITEMS[v].from)); });
@@ -174,7 +188,7 @@ function updateHud() {
     el.buffs.innerHTML = p.buffs.filter(b => BUFFS[b.id]).map(b => { const [name, icon, bad] = BUFFS[b.id]; return `<span class="${bad ? 'bad' : ''}">${svg(icon)}${name}${b.dur < 100 ? ` <b>${Math.max(1, Math.ceil(b.t))}</b>` : ''}</span>`; }).join('');
   });
   [state.struct[DAWN], state.struct[DUSK]].forEach((s, team) => {
-    const pips = (team === DAWN ? el.pipsDawn : el.pipsDusk).children, list = team === DAWN ? [s.beacon, s.inner, s.outer] : [s.outer, s.inner, s.beacon];
+    const pips = (team === DAWN ? el.pipsDawn : el.pipsDusk).children, list = team === DAWN ? [s.beacon, s.inner, s.t0, s.t1, s.t2] : [s.t0, s.t1, s.t2, s.inner, s.beacon];
     list.forEach((b, j) => { set('pip' + team + j, b.alive, v => pips[j].classList.toggle('on', v)); set('pih' + team + j, state.time - b.lastDamagedAt < 1.5 && b.alive, v => pips[j].classList.toggle('hit', v)); });
   });
   chipEls.forEach(({ h, root, num: n }, i) => {
@@ -188,6 +202,9 @@ function updateHud() {
     el.evBoss.className = 'event warden' + (v === 'on' ? ' live' : v === 'w0' ? ' dawn' : v === 'w1' ? ' dusk' : '');
     el.evBoss.innerHTML = svg('skull') + (v === 'on' ? 'Warden is awake' : v === 'w0' ? 'Your Warden' : v === 'w1' ? 'Enemy Warden' : 'Warden ' + v);
   });
+  // An event stays off the screen until shortly before its first time.
+  const t = state.time, first = { train: state.rules.trainFirst || TRAIN.first, boss: state.rules.bossFirst || BOSS_FIRST, dark: state.rules.darkFirst || BLACKOUT_FIRST };
+  set('seeTrain', t > first.train - EVENT_SHOW, v => { el.evTrain.hidden = !v; }); set('seeBoss', !!state.night || t > first.boss - EVENT_SHOW, v => { el.evBoss.hidden = !v; }); set('seeDark', t > first.dark - EVENT_SHOW, v => { el.evDark.hidden = !v; });
   const tr = state.train, late = tr.on || tr.warned;
   set('evt', late ? 'on' : fmtTime(tr.at - TRAIN.warn - state.time), v => { el.evTrain.className = 'event train' + (late ? ' live' : ''); el.evTrain.innerHTML = svg('train') + (late ? 'Off the track!' : 'Express ' + v); });
   updateFlowHud(p); updateModRow(p); updateCoach(p); drawTape();
@@ -196,7 +213,7 @@ function updateHud() {
     el.evDark.className = 'event dark' + (dark ? ' live' : ''); el.evDark.innerHTML = svg('bolt') + (dark ? `Blackout ${v.slice(2)}` : 'Blackout ' + v);
   });
   set('dead', !p.alive && !state.over, v => { el.deathBanner.hidden = !v; });
-  if (!p.alive) set('deadT', Math.ceil(p.respawn), v => { el.deathText.textContent = `You return in ${v} s. You can shop while you wait (P).`; });
+  if (!p.alive) set('deadT', Math.ceil(p.respawn), v => { el.deathText.textContent = `You return in ${v} s.${p.level >= UNLOCK.shop ? ' You can shop while you wait (P).' : ''}`; });
   const at = canShop(p), next = nextBuy(p, p.def.build);
   set('canBuy', at && !!next, v => el.shopBtn.classList.toggle('hot', v));
   if (!el.shop.hidden) updateShop(at, next);
@@ -243,19 +260,29 @@ function chooseMod(i) {
   order('mod', ui.lastMod); canvas.focus();
 }
 // A short list of first steps for new players.
+// Each step: the text, when it is done, and the level it waits for. New things are explained only when they are open.
 const COACH = [
-  [() => (settings.control === 'keys' ? 'Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. ' : 'Click the road to walk. ') + (state.night ? 'The monsters come from the right.' : 'Follow your ghouls.'), p => p.walk > 700],
-  [() => `${settings.control === 'keys' ? 'Hold the left button to attack' : 'Click an enemy ghoul to attack it'}. When its bar turns pale yellow, one hit finishes it: you get dollars.`, p => p.lastHits >= 2],
-  [() => `Hold <kbd>${keyName(0)}</kbd> to aim, release it to use your ability.`, p => (p.casts || 0) >= 1],
-  [() => 'Press <kbd>Space</kbd>. Your Twin does your last 5 seconds again.', p => p.twinUsed >= 1],
-  [() => 'Press <kbd>Space</kbd> again while your Twin is there. You change places, and it explodes.', p => p.swaps >= 1],
-  [() => 'Press <kbd>B</kbd> to go home and <kbd>P</kbd> to buy something.', p => p.items.length >= 1],
+  [() => (sticksOn() ? 'Drag on the left side to walk. ' : 'Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. ') + (state.night ? 'The monsters come from the right.' : 'Follow your ghouls.'), p => p.walk > 700],
+  [() => `${sticksOn() ? 'Tap the right side to attack a ghoul' : 'Point at an enemy ghoul and click'}. A pale yellow bar means: one hit finishes it. Only the last hit gives you dollars. Make 4 last hits.`, p => p.lastHits >= 4],
+  [() => `${sticksOn() ? 'Drag the right side to aim, let go to shoot' : 'Hold the left button to aim, let go to shoot'}. Shots at heroes fly straight, so aim where they will be. Hit one.`, p => p.sum.hero > 0],
+  [() => `Your first ability is open. ${howTo(0)}`, p => (p.casts || 0) >= 1, 2],
+  [() => 'There are three roads. Run between the houses to help on another road. You are faster there.', p => ui.roads.size >= 2],
+  [() => 'Press <kbd>B</kbd> to go home and <kbd>P</kbd> to buy something.', p => p.items.length >= 1, UNLOCK.shop],
+  [() => `${howTo(6)} Your Twin does your last 5 seconds again.`, p => p.twinUsed >= 1, UNLOCK.twin],
+  [() => 'Do it again while your Twin is there. You change places, and it explodes.', p => p.swaps >= 1, UNLOCK.twin],
 ];
-function startCoach() { ui.coach = career.matches < 2 && !store.get('coached', false) ? 0 : -1; ui.coachAt = 0; el.coach.hidden = ui.coach < 0; showCoach(); }
-function showCoach() { if (ui.coach < 0) return; el.coach.innerHTML = `<small>First steps ${ui.coach + 1} of ${COACH.length}</small><p>${COACH[ui.coach][0]()}</p>`; el.coach.classList.remove('done'); }
+function startCoach() { ui.coach = store.get('coached2', false) ? -1 : 0; ui.coachAt = 0; ui.roads = new Set(); showCoach(); }
+function showCoach() {
+  const wait = ui.coach >= 0 && state.player.level < (COACH[ui.coach][2] || 1);
+  ui.coachWait = wait; el.coach.hidden = ui.coach < 0 || wait;
+  if (el.coach.hidden) return;
+  el.coach.innerHTML = `<small>First steps ${ui.coach + 1} of ${COACH.length}</small><p>${COACH[ui.coach][0]()}</p>`; el.coach.classList.remove('done');
+}
 function updateCoach(p) {
   if (ui.coach < 0) return;
-  if (ui.coachAt) { if (state.time < ui.coachAt) return; ui.coachAt = 0; ui.coach++; if (ui.coach >= COACH.length) { ui.coach = -1; el.coach.hidden = true; store.set('coached', true); return; } showCoach(); return; }
+  if (p.alive && Math.min(p.x, WORLD_W - p.x) > BASE_X && !offRoad(p.x, p.y)) ui.roads.add(laneOf(p));
+  if (ui.coachWait) { if (p.level >= COACH[ui.coach][2]) showCoach(); return; }
+  if (ui.coachAt) { if (state.time < ui.coachAt) return; ui.coachAt = 0; ui.coach++; if (ui.coach >= COACH.length) { ui.coach = -1; el.coach.hidden = true; store.set('coached2', true); return; } showCoach(); return; }
   if (COACH[ui.coach][1](p)) { ui.coachAt = state.time + 0.9; el.coach.classList.add('done'); sfx('buff'); }
 }
 
@@ -342,8 +369,8 @@ function refreshMenu() {
   for (const box of [el.sizePick, el.diffPick, el.gadgetPick, el.paintPick, el.heroPick]) for (const b of box.children) { const on = b.dataset.id === box.current(); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
   const d = HEROES[sel.hero], paint = PAINTS[myPaint()], look = Object.assign({}, d.look, paint.look), g = GADGETS[myGadget()], probe = menuHero();
   el.sizeNote.innerHTML = MODES[sel.type].note + (MODES[sel.type].night && career.night ? ` <b>Your best: wave ${career.night}.</b>` : ''); el.gadgetKey.textContent = keyName(4);
-  el.controlBtn.innerHTML = settings.control === 'keys' ? 'Controls: <b>W A S D</b>' : 'Controls: <b>Mouse</b>';
-  el.diffNote.textContent = DIFFS[sel.diff].note; el.gadgetNote.innerHTML = `<b>${g.name}.</b> ${g.desc(probe)}`;
+  el.controlBtn.innerHTML = sticksOn() ? 'Controls: <b>Joysticks</b>' : 'Controls: <b>W A S D + mouse</b>';
+  el.diffNote.textContent = DIFFS[sel.diff].note; el.gadgetNote.innerHTML = `<b>${g.name}.</b> ${g.desc(probe)} It opens at level ${UNLOCK.relic}.`;
   [...el.paintPick.children].forEach(b => { const q = PAINTS[b.dataset.id], l = Object.assign({}, d.look, q.look); b.classList.toggle('locked', q.level > career.level); [l.armor, l.cloth, l.accent].forEach((c, i) => { b.querySelectorAll('i')[i].style.background = c; }); });
   const locked = ui.lockedPaint && PAINTS[ui.lockedPaint]; ui.lockedPaint = null;
   el.paintNote.textContent = locked ? `${locked.name} unlocks at reputation level ${locked.level}. Play matches to get there.` : paint.name;
@@ -354,7 +381,7 @@ function refreshMenu() {
   }
   el.dossier.innerHTML = `<p class="tags"><span>${d.tag}</span><span>${career.heroWins[sel.hero] || 0} ${career.heroWins[sel.hero] === 1 ? 'win' : 'wins'}</span></p><p class="blurb">${d.blurb}</p>
     <dl class="bars">${d.bars.map((v, i) => `<dt>${STAT_NAMES[i]}</dt><dd aria-label="${v} of 5">${[1, 2, 3, 4, 5].map(n => `<i class="${n <= v ? 'on' : ''}"></i>`).join('')}</dd>`).join('')}</dl>
-    <ul class="skills"><li><span class="ic">${svg(d.passive.icon)}</span><div><b>${d.passive.name}</b> <em>always on</em><p>${d.passive.desc(probe)}</p></div></li>${d.abilities.map((a, i) => `<li class="${a.ult ? 'ult' : ''}"><span class="ic">${svg(a.icon)}</span><div><b>${a.name}</b> <kbd>${keyName(i)}</kbd><p>${a.desc(probe)}</p></div></li>`).join('')}<li class="twin"><span class="ic">${svg('twin')}</span><div><b>Your Twin</b> <kbd>Space</kbd><p>A copy of you repeats your last 5 seconds. Press again to swap places: it explodes.</p></div></li></ul>`;
+    <ul class="skills"><li><span class="ic">${svg(d.passive.icon)}</span><div><b>${d.passive.name}</b> <em>level ${UNLOCK.talent}, always on</em><p>${d.passive.desc(probe)}</p></div></li>${d.abilities.map((a, i) => `<li class="${a.ult ? 'ult' : ''}"><span class="ic">${svg(a.icon)}</span><div><b>${a.name}</b> <kbd>${keyName(i)}</kbd> <em>level ${a.unlock}</em><p>${a.desc(probe)}</p></div></li>`).join('')}<li class="twin"><span class="ic">${svg('twin')}</span><div><b>Your Twin</b> <kbd>Space</kbd> <em>level ${UNLOCK.twin}</em><p>A copy of you repeats your last 5 seconds. Press again to swap places: it explodes.</p></div></li></ul>`;
   const need = repNeed(career.level);
   el.careerBtn.innerHTML = `<span>Reputation ${career.level}</span><b>${repName(career.level)}</b><i style="--k:${clamp(career.xp / need, 0, 1)}"></i>`;
   store.set('choice', { hero: sel.hero, diff: sel.diff, type: sel.type, gadgets: sel.gadgets, paints: sel.paints });
@@ -370,7 +397,7 @@ function openSettings() {
   const check = (key, name, note) => `<label class="check"><input type="checkbox" data-key="${key}"${settings[key] ? ' checked' : ''}><span><b>${name}</b><small>${note}</small></span></label>`;
   openCover(el.settings, `<h2>Settings</h2><h3>Graphics</h3><div class="pills" id="qPick">${q.map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.quality === id}">${n}</button>`).join('')}</div><p class="small">Auto lowers the quality if the game runs slowly.</p>
     <h3>Sound</h3><label class="range">Music<input type="range" min="0" max="1" step="0.05" data-key="music" value="${settings.music}"></label><label class="range">Effects<input type="range" min="0" max="1" step="0.05" data-key="sfx" value="${settings.sfx}"></label><label class="check"><input type="checkbox" id="muteBox"${audio.muted ? ' checked' : ''}><span><b>Mute everything</b><small>Key M</small></span></label>
-    <h3>Game</h3><div class="pills" id="cPick">${[['mouse', 'Mouse: click to walk'], ['keys', 'W A S D to walk']].map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.control === id}">${n}</button>`).join('')}</div>${check('voice', 'Announcer voice', 'Your computer reads the big messages aloud.')}${check('instant', 'Instant abilities', 'Use an ability at once when you press the key, without holding to aim.')}${check('shake', 'Screen shake', 'The camera shakes when something explodes.')}${check('flashes', 'Flash effects', 'Bright flashes, lightning, and a moving picture when you are hit.')}`);
+    <h3>Game</h3><div class="pills" id="cPick">${[['keys', 'W A S D and mouse'], ['sticks', 'Joysticks on the screen']].map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.control === id}">${n}</button>`).join('')}</div>${check('voice', 'Announcer voice', 'Your computer reads the big messages aloud.')}${check('instant', 'Instant abilities', 'Use an ability at once when you press the key, without holding to aim.')}${check('shake', 'Screen shake', 'The camera shakes when something explodes.')}${check('flashes', 'Flash effects', 'Bright flashes, lightning, and a moving picture when you are hit.')}`);
   const save = () => store.set('settings', settings);
   for (const b of el.settings.querySelectorAll('#qPick button')) b.addEventListener('click', () => { settings.quality = b.dataset.id; save(); applyQuality(); for (const o of b.parentNode.children) o.setAttribute('aria-pressed', String(o === b)); sfx('click'); });
   for (const b of el.settings.querySelectorAll('#cPick button')) b.addEventListener('click', () => { setControl(b.dataset.id); for (const o of b.parentNode.children) o.setAttribute('aria-pressed', String(o === b)); sfx('click'); });
@@ -378,16 +405,19 @@ function openSettings() {
   el.settings.querySelector('#muteBox').addEventListener('change', e => setMuted(e.target.checked));
 }
 function setControl(id) {
-  settings.control = id; store.set('settings', settings); ui.keys = {}; buildHelp(); refreshMenu();
-  if (state.mode === 'play' && state.player) { const step = ui.coach; stopSteer(); buildHud(); ui.coach = step; el.coach.hidden = step < 0; showCoach(); }
+  releaseMouse(); ui.aim = -1;
+  settings.control = id; store.set('settings', settings); ui.keys = {}; showSticks(); buildHelp(); refreshMenu();
+  if (state.mode === 'play' && state.player) { const step = ui.coach, roads = ui.roads; stopSteer(); buildHud(); ui.coach = step; ui.roads = roads; showCoach(); }
 }
+function showSticks() { document.body.classList.toggle('sticks', sticksOn()); el.sticks.hidden = !sticksOn(); }
 function buildHelp() {
-  const keys = settings.control === 'keys', k = (...a) => a.map(n => `<kbd>${n}</kbd>`).join('');
+  const keys = !sticksOn(), k = (...a) => a.map(n => `<kbd>${n}</kbd>`).join('');
   el.helpList.innerHTML = [
-    keys ? [k('W', 'A', 'S', 'D'), 'walk'] : [k('Click'), 'move, or attack an enemy'], keys ? [k('Hold click'), 'attack the enemy near the pointer, also while you walk'] : ['', ''],
-    [k(...[0, 1, 2, 3].map(keyName)), 'abilities. Hold to aim, release to use'], [k('Space'), 'your Twin repeats your last 5 seconds. Press again to swap places'],
+    keys ? [k('W', 'A', 'S', 'D'), 'walk'] : [k('Left side'), 'drag: walk'],
+    keys ? [k('Left button'), 'attack toward the pointer. Hold to see the line, let go to shoot'] : [k('Right side'), 'drag to aim, let go to shoot. Tap: attack the best ghoul'],
+    keys ? [k('Right button'), 'do not shoot'] : [k('Back to the middle'), 'do not shoot'],
+    [k(...[0, 1, 2, 3].map(keyName)), keys ? 'abilities. Hold to aim, let go to use' : 'abilities. Or drag their buttons to aim'], [k('Space'), 'your Twin repeats your last 5 seconds. Press again to swap places'],
     [k(keyName(4)), 'your relic'], [k(keyName(5)), 'flask: heal yourself'], [k('1', '2', '3'), 'sign a pact'],
-    keys ? ['', ''] : [k('A'), 'then click: walk and attack everything on the way'], keys ? ['', ''] : [k('S'), 'stop and stand still'],
     [k('B'), 'go home (stand still for 4 seconds)'], [k('P'), 'shop'], [k('Tab'), 'hold to see the score table'], [k('Wheel'), 'move the camera closer or farther'], [k('M'), 'sound on or off'], [k('Esc'), 'pause and menu'],
   ].filter(r => r[1]).map(r => `<li>${r[0]} ${r[1]}</li>`).join('');
 }
@@ -402,13 +432,13 @@ function openCareer() {
 /* =====================================================================
    Mouse and keys
    ===================================================================== */
-const mouse = { sx: 0, sy: 0, down: false, drag: false, seen: false, lastCmd: 0 };
+const mouse = { sx: 0, sy: 0, down: false, seen: false };
 function mouseWorld() {
   const p = state.player;
   if (!mouse.seen) return p ? { x: p.x + Math.cos(p.facing) * 400, y: p.y + Math.sin(p.facing) * 400 } : { x: cam.x, y: cam.y };
   return { x: (mouse.sx - view.cw / 2) / view.scale + cam.x, y: (mouse.sy - view.ch / 2) / view.scale + cam.y };
 }
-const laserAim = () => mouseWorld();
+const laserAim = () => (sticksOn() ? smartAim(state.player, { range: 750 }) : mouseWorld());
 function trackPointer(e) { mouse.sx = e.clientX; mouse.sy = e.clientY; mouse.seen = true; }
 function enemyAt(x, y) {
   let best = null, bd = Infinity;
@@ -420,66 +450,133 @@ function enemyAt(x, y) {
   }
   return best;
 }
-const groundPoint = w => freeSpot(clamp(w.x, 40, WORLD_W - 40), clamp(w.y, BAND_TOP, BAND_BOTTOM), WALK_PAD);
-function issueClick() {
-  const p = state.player;
-  if (!p || !p.alive || ui.paused) return;
-  const w = mouseWorld(), t = enemyAt(w.x, w.y);
-  if (t) {
-    mouse.drag = false;
-    if (t.invulnerable) { toast('This building is protected. Destroy the one in front of it first.'); sfx('deny'); return; }
-    order('attack', t.id); ui.marker = { x: t.x, y: t.y, attack: true, at: performance.now() };
-  } else if (ui.amove) {
-    const g = groundPoint(w); order('sweep', g.x, g.y); ui.marker = { x: g.x, y: g.y, attack: true, at: performance.now() };
-  } else {
-    const g = groundPoint(w); mouse.drag = true; order('go', g.x, g.y); ui.marker = { x: g.x, y: g.y, attack: false, at: performance.now() };
+/* ---------- controls like in Brawl Stars ----------
+   Left stick: walk. Attack stick: drag to aim, let go to shoot. A short tap shoots at the best ghoul.
+   Ability buttons work the same way: drag to aim and let go, or tap.
+   With W A S D and a mouse: hold the left button (or the key of an ability) to aim, let go to use it. */
+const ATTACK = 9, STICK_R = 62, DEAD = 0.25;          // ATTACK: the number of the basic attack in ui.aim. DEAD: a stick closer to its middle than this does nothing
+const sticksOn = () => settings.control === 'sticks';
+const attackReady = () => state.mode === 'play' && !state.over && !ui.intro && !ui.paused && state.player && state.player.alive && !(ui.offer && !net.on);
+ui.pull = null;           // the pulled attack stick or ability button: x, y from -1 to 1
+// The place the player aims at now.
+function aimPoint() {
+  const p = state.player, q = ui.pull;
+  if (!p || !sticksOn() && !q) return mouseWorld();
+  if (!q) return { x: p.x + Math.cos(p.facing) * 300, y: p.y + Math.sin(p.facing) * 300 };
+  const ai = ui.aim >= 0 && ui.aim < 4 ? p.def.abilities[ui.aim].ai : null, reach = ui.aim === ATTACK ? p.range : ai ? ai.range || ai.radius || 300 : GADGETS[p.gadget].range || 300;
+  return { x: p.x + q.x * reach, y: p.y + q.y * reach };
+}
+function shoot(dx, dy, target) { const len = Math.hypot(dx, dy) || 1; order('fire', dx / len * 1000, dy / len * 1000, target ? target.id : 0); }
+// The mouse was released: a ghoul under the pointer gets the shot for sure. Everything else is a straight shot, so heroes must be aimed at.
+function shootAt(w) {
+  const p = state.player, t = enemyAt(w.x, w.y);
+  if (t && t.invulnerable) toast(t.kind === 'beacon' ? 'The Beacon is protected. Destroy the last tower first.' : 'This tower is protected. Destroy one of the road towers first.');
+  shoot(w.x - p.x, w.y - p.y, t && canLock(t) && !t.invulnerable && canHit(p, t) ? t : null);
+}
+// A short tap on the attack stick: first a ghoul that one hit can finish, then the closest one. Never a hero.
+function quickShot() {
+  const p = state.player; let best = null, bs = Infinity;
+  for (const u of state.units) {
+    if (!u.alive || u.team === p.team || u.invulnerable || !canLock(u) || !sees(p.team, u) || !canHit(p, u)) continue;
+    const v = dist(p, u) - u.r + (isSoft(u) ? 0 : 300) + (u.team === ROGUE && !u.angry ? 500 : 0) - (isSoft(u) && u.hp <= p.dmg ? 1000 : 0);
+    if (v < bs) { bs = v; best = u; }
   }
-  ui.amove = false;
+  if (best) shoot(best.x - p.x, best.y - p.y, best); else shoot(Math.cos(p.facing), Math.sin(p.facing), null);
 }
-// Hold the button to keep walking toward the pointer.
-function handleHeldMouse(now) {
-  const p = state.player;
-  if (!mouse.down || !mouse.drag || !p || !p.alive || now - mouse.lastCmd < 90) return;
-  mouse.lastCmd = now; const g = groundPoint(mouseWorld()); order('go', g.x, g.y);
+
+const stick = { move: null, attack: null };
+const pullOf = (o, e) => { const dx = e.clientX - o.ox, dy = e.clientY - o.oy, len = Math.hypot(dx, dy), k = 1 / Math.max(STICK_R, len); return { x: dx * k, y: dy * k, len: Math.min(1, len / STICK_R) }; };
+function showStick(name, o) {
+  const n = el[name === 'move' ? 'stickMove' : 'stickAttack'];
+  n.classList.toggle('on', !!o); n.style.left = o ? o.ox + 'px' : ''; n.style.top = o ? o.oy + 'px' : ''; n.style.right = n.style.bottom = o ? 'auto' : '';
+  n.firstElementChild.style.transform = o ? `translate(${o.x * STICK_R}px, ${o.y * STICK_R}px)` : '';
 }
-/* ---------- W A S D: walk with the keys, hold the mouse button to attack ---------- */
+function grabStick(e) {
+  const name = e.clientX < window.innerWidth * 0.45 ? 'move' : 'attack';
+  if (stick[name]) return;
+  stick[name] = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0, len: 0, far: false };
+  showStick(name, stick[name]);
+}
+function dragStick(e) {
+  for (const name in stick) {
+    const o = stick[name];
+    if (!o || o.id !== e.pointerId) continue;
+    Object.assign(o, pullOf(o, e)); if (o.len > DEAD) o.far = true;
+    if (name === 'attack' && ui.aim !== ATTACK && o.len > DEAD && attackReady()) { ui.aim = ATTACK; ui.aimSince = 0; }
+    if (name === 'attack') { if (o.len > DEAD) ui.pull = o; else if (ui.aim === ATTACK) { ui.aim = -1; ui.pull = null; } }
+    showStick(name, o);
+  }
+}
+function dropStick(e, cancel) {
+  for (const name in stick) {
+    const o = stick[name];
+    if (!o || o.id !== e.pointerId) continue;
+    stick[name] = null; showStick(name, null);
+    if (name !== 'attack') continue;
+    if (!cancel && attackReady()) { if (o.len > DEAD) shoot(o.x, o.y, null); else if (!o.far) quickShot(); }       // back in the middle: no shot
+    if (ui.aim === ATTACK) ui.aim = -1;
+    ui.pull = null;
+  }
+}
+// An ability button: tap it, or drag it to aim and let go. Back to the middle: cancel.
+function dragButton(b, i, tap) {
+  let o = null;
+  const end = () => { o = null; ui.pull = null; if (ui.aim === i) ui.aim = -1; };
+  b.addEventListener('pointerdown', e => { if (e.button) return; hideTip(); o = { id: e.pointerId, ox: e.clientX, oy: e.clientY, len: 0, far: false }; try { b.setPointerCapture(e.pointerId); } catch (err) { /* not important */ } });
+  b.addEventListener('pointermove', e => {
+    if (!o || o.id !== e.pointerId || i > 4) return;
+    Object.assign(o, pullOf(o, e)); if (o.len > DEAD) o.far = true;
+    if (o.far && attackReady() && !NO_AIM.includes(slotKind(i))) { ui.aim = o.len > DEAD ? i : -1; ui.pull = o.len > DEAD ? o : null; }
+  });
+  b.addEventListener('pointerup', e => {
+    if (!o || o.id !== e.pointerId) return;
+    if (attackReady()) { if (o.far && i < 5 && !NO_AIM.includes(slotKind(i))) { if (o.len > DEAD) { ui.aim = i; ui.pull = o; useSlot(i); } } else tap(); }
+    end(); canvas.focus();
+  });
+  b.addEventListener('pointercancel', end);
+  b.addEventListener('click', e => { if (e.detail === 0) { tap(); canvas.focus(); } });          // Enter on the keyboard
+}
+
+/* ---------- walking: the left stick or W A S D ---------- */
 ui.keys = {};
 const STEER = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
 const steering = { sent: '', at: 0 };
 function handleSteer(now) {
   const p = state.player;
-  if (settings.control !== 'keys' || !p || !p.alive) { steering.sent = ''; return; }
+  if (!p || !p.alive) { steering.sent = ''; return; }
   let x = 0, y = 0;
-  if (!ui.paused) for (const k in STEER) if (ui.keys[k]) { x += STEER[k][0]; y += STEER[k][1]; }
-  const fire = mouse.down && !ui.paused ? 1 : 0, w = mouseWorld(), what = `${x},${y},${fire}`;
-  // A guest sends this over the internet: at once when something changes, and a few times per second while the pointer matters.
-  if (what === steering.sent && now - steering.at < (net.role !== 'guest' ? 0 : fire ? 80 : x || y ? 400 : Infinity)) return;
-  steering.sent = what; steering.at = now;
-  order('steer', x, y, fire, w.x, w.y);
-}
-function stopSteer() { steering.sent = ''; order('steer', 0, 0, 0, 0, 0); }
-// The enemy closest to the pointer that the hero can reach.
-function fireTarget(p, extra = 0) {
-  const w = p === state.player ? mouseWorld() : p.pointer; let best = null, bs = Infinity;
-  if (!w) return null;
-  for (const u of state.units) {
-    if (!u.alive || u.team === p.team || u.invulnerable || !sees(p.team, u) || !inRange(p, u, extra)) continue;
-    const d = Math.hypot(u.x - w.x, u.y - w.y) - u.r - (u.kind === 'hero' ? 90 : 0) + (u.team === ROGUE && !u.angry ? 160 : 0) + (u.kind === 'twin' ? 60 : 0);
-    if (d < bs) { bs = d; best = u; }
+  if (!ui.paused) {
+    for (const k in STEER) if (ui.keys[k]) { x += STEER[k][0]; y += STEER[k][1]; }
+    const o = stick.move;
+    if (o && o.len > 0.15) { x = o.x; y = o.y; }
   }
-  return best && (bs < 340 || best.team !== ROGUE) ? best : null;
+  const what = `${x.toFixed(1)},${y.toFixed(1)}`, moving = x || y, age = now - steering.at;
+  // A guest sends this over the internet: at once when something changes (a stick changes all the time, so not more than 20 times per second), and again from time to time.
+  if (net.role === 'guest' && (what === steering.sent ? age < (moving ? 400 : Infinity) : moving && steering.sent && steering.sent !== '0.0,0.0' && age < 50)) return;
+  steering.sent = what; steering.at = now;
+  order('steer', x, y);
 }
-const releaseMouse = () => { mouse.down = false; mouse.drag = false; };
+function stopSteer() { steering.sent = ''; order('steer', 0, 0); }
+function releaseMouse() { mouse.down = false; ui.pull = null; if (ui.aim === ATTACK) ui.aim = -1; for (const name in stick) { stick[name] = null; showStick(name, null); } }
 canvas.addEventListener('pointerdown', e => {
-  if (state.mode !== 'play' || state.over || ui.intro || (ui.offer && !net.on)) return;
+  if (e.pointerType === 'touch' && !sticksOn() && state.mode === 'play') { setControl('sticks'); toast('Left side: walk. Right side: drag to aim, let go to shoot.'); }
+  if (!attackReady() && !(sticksOn() && state.mode === 'play' && !ui.intro && !ui.paused)) return;
   e.preventDefault(); canvas.focus(); trackPointer(e);
-  if (ui.aim >= 0) { if (e.button === 0) fireAim(); else ui.aim = -1; return; }     // the left button uses the ability, the right button cancels it
-  mouse.down = true;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not important */ }
-  if (settings.control !== 'keys') issueClick();
+  if (sticksOn()) { grabStick(e); return; }
+  if (e.button !== 0) { ui.aim = -1; mouse.down = false; return; }                  // the right button cancels
+  if (ui.aim >= 0) { fireAim(); return; }                                           // an ability is aimed with its key: the left button uses it
+  mouse.down = true; ui.aim = ATTACK; ui.aimSince = performance.now();
 });
-window.addEventListener('pointermove', trackPointer);
-canvas.addEventListener('pointerup', releaseMouse); canvas.addEventListener('pointercancel', releaseMouse);
+window.addEventListener('pointermove', e => { trackPointer(e); dragStick(e); });
+canvas.addEventListener('pointerup', e => {
+  if (sticksOn()) { dropStick(e); return; }
+  if (e.button !== 0) return;
+  const go = mouse.down && ui.aim === ATTACK && attackReady();
+  mouse.down = false; if (ui.aim === ATTACK) ui.aim = -1;
+  if (go) { trackPointer(e); shootAt(mouseWorld()); }
+});
+canvas.addEventListener('pointercancel', e => { dropStick(e, true); releaseMouse(); });
 window.addEventListener('blur', () => { releaseMouse(); ui.keys = {}; ui.aim = -1; el.board.hidden = true; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { if (state.mode !== 'play') return; e.preventDefault(); cam.zoom = clamp(cam.zoom * Math.exp(-e.deltaY * 0.0012), 0.78, 1.5); }, { passive: false });
@@ -487,7 +584,7 @@ canvas.addEventListener('wheel', e => { if (state.mode !== 'play') return; e.pre
 const NO_AIM = ['buff', 'heal', 'shield', 'stealth'];
 const slotKind = i => (i < 4 ? state.player.def.abilities[i].ai.kind : { blink: 'dash', emp: 'aoeSelf' }[state.player.gadget] || 'buff');
 function useSlot(i) {
-  const p = state.player, w = mouseWorld();
+  const p = state.player, w = aimPoint();
   // A key pressed during a dash or a stun is remembered for a moment and used as soon as the hero is free.
   if (p.alive && (p.dash || stunned(p))) { ui.queued = { i, at: state.time }; return; }
   ui.queued = null;
@@ -501,19 +598,19 @@ function useQueued() {
 }
 function pressTwin() { const p = state.player; if (p.alive && stunned(p)) { ui.queued = { i: 6, at: state.time }; return; } order('twin'); }
 function fireAim() { const i = ui.aim; ui.aim = -1; if (i >= 0) useSlot(i); }
-const SLOTS = { mouse: { KeyQ: 0, KeyW: 1, KeyE: 2, KeyR: 3, KeyD: 4 }, keys: { KeyQ: 0, KeyE: 1, KeyF: 2, KeyR: 3, ShiftLeft: 4 } };
-const slotOf = code => (SLOTS[settings.control] || SLOTS.mouse)[code];
+const SLOTS = { KeyQ: 0, KeyE: 1, KeyF: 2, KeyR: 3, ShiftLeft: 4 };
+const slotOf = code => SLOTS[code];
 
 function setPaused(on) { ui.paused = on; el.pause.hidden = !on; el.pauseTitle.textContent = net.on ? 'Menu' : 'Paused'; el.pauseNote.hidden = !net.on; ui.aim = -1; releaseMouse(); if (on) { el.board.hidden = true; el.resumeBtn.focus(); } else canvas.focus(); }
 window.addEventListener('keydown', e => {
   if (e.code === 'Escape' && !el.settings.hidden) { closeCover(el.settings); return; }
   if (e.code === 'Escape' && !el.career.hidden) { closeCover(el.career); return; }
   if (state.mode !== 'play' || e.metaKey || e.ctrlKey || e.altKey) return;
-  const p = state.player, slot = slotOf(e.code), wasd = settings.control === 'keys';
-  if (wasd && STEER[e.code] && !ui.paused) { ui.keys[e.code] = true; return; }
+  const p = state.player, slot = slotOf(e.code);
+  if (STEER[e.code] && !ui.paused) { ui.keys[e.code] = true; return; }
   if (e.code === 'Tab' && !ui.paused && !state.over) { e.preventDefault(); if (!e.repeat) { cache.board = undefined; el.board.hidden = false; } return; }
   if (e.code === 'Escape') {
-    if (ui.aim >= 0 || ui.amove) { ui.aim = -1; ui.amove = false; } else if (!el.shop.hidden || !el.help.hidden) { toggleShop(false); toggleHelp(false); } else if (!state.over && !ui.intro) setPaused(!ui.paused);
+    if (ui.aim >= 0) { ui.aim = -1; mouse.down = false; } else if (!el.shop.hidden || !el.help.hidden) { toggleShop(false); toggleHelp(false); } else if (!state.over && !ui.intro) setPaused(!ui.paused);
     return;
   }
   if (e.repeat || state.over || ui.intro) return;
@@ -522,17 +619,17 @@ window.addEventListener('keydown', e => {
   if (ui.offer) { const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code]; if (n !== undefined) chooseMod(n); if (n !== undefined || !net.on) { if (e.code === 'Space') e.preventDefault(); return; } }
   if (e.code === 'KeyI' && ui.lastKey === 'KeyV') order('cheat');
   ui.lastKey = e.code;
-  if (e.code === 'KeyP') { toggleShop(); e.preventDefault(); return; }
+  if (e.code === 'KeyP') { if (p.level < UNLOCK.shop) toast(`The shop opens at level ${UNLOCK.shop}.`); else toggleShop(); e.preventDefault(); return; }
   if (slot !== undefined) {
-    e.preventDefault(); ui.amove = false;
+    e.preventDefault();
     if (!p.alive) return;
-    const ready = slot < 4 ? canCast(p, slot) : p.gadgetCd <= 0;
+    if (sticksOn()) { const a = smartAim(p, slot < 4 ? p.def.abilities[slot].ai : { range: 500 }); if (slot < 4) order('cast', slot, a.x, a.y); else order('gadget', a.x, a.y); return; }
+    mouse.down = false;
+    const ready = slot < 4 ? canCast(p, slot) : p.level >= UNLOCK.relic && p.gadgetCd <= 0;
     if (!ready || settings.instant || NO_AIM.includes(slotKind(slot))) { ui.aim = -1; useSlot(slot); } else ui.aim = slot;
-  } else if (e.code === (wasd ? 'KeyC' : 'KeyF')) order('stim');
+  } else if (e.code === 'KeyC') order('stim');
   else if (e.code === 'Space') { e.preventDefault(); pressTwin(); }
-  else if (e.code === 'KeyA') { if (p.alive) ui.amove = true; }
   else if (e.code === 'KeyB') order('home');
-  else if (e.code === 'KeyS') order('stop');
 });
 window.addEventListener('keyup', e => {
   if (e.code === 'Tab') el.board.hidden = true;
@@ -541,6 +638,6 @@ window.addEventListener('keyup', e => {
 });
 const press = (id, fn, stay) => el[id].addEventListener('click', () => { sfx('click'); fn(); if (!stay) canvas.focus(); });
 press('shopBtn', () => toggleShop()); press('shopClose', () => toggleShop(false)); press('helpBtn', () => toggleHelp(el.help.hidden)); press('helpClose', () => toggleHelp(false));
-press('menuBtn', () => setPaused(true), true); press('resumeBtn', () => setPaused(false)); press('pauseSettings', openSettings, true); press('settingsBtn', () => { initAudio(); openSettings(); }, true); press('careerBtn', openCareer, true); press('controlBtn', () => setControl(settings.control === 'keys' ? 'mouse' : 'keys'), true);
-buildHelp();
+press('menuBtn', () => setPaused(true), true); press('resumeBtn', () => setPaused(false)); press('pauseSettings', openSettings, true); press('settingsBtn', () => { initAudio(); openSettings(); }, true); press('careerBtn', openCareer, true); press('controlBtn', () => setControl(sticksOn() ? 'keys' : 'sticks'), true);
+buildHelp(); showSticks();
 el.quickBuy.addEventListener('click', () => { if (el.quickBuy.dataset.id) buy(el.quickBuy.dataset.id); canvas.focus(); });

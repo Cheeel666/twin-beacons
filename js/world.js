@@ -104,14 +104,14 @@ function ringText(g, text, x, y, r, font, color) {
 const decor = { puddles: [], cracks: [], manholes: [], vents: [], lamps: [], signs: [], towersBg: [], flocks: [], candles: [], chalk: [] };
 (function buildDecor() {
   const R = seeded(77);
-  const onLane = (x, y, pad) => Math.abs(y - laneY(x)) < 126 + pad;
+  const onLane = (x, y, pad) => LANES.some(l => Math.abs(y - laneY(x, l)) < LANE_HALF + pad);
   for (let i = 0; i < 120; i++) {
     const x = R() * WORLD_W, y = BAND_TOP + R() * (BAND_BOTTOM - BAND_TOP);
     if (inWall(x, y, 20)) continue;
     decor.puddles.push({ x, y, r: 26 + R() * 62, sq: 0.35 + R() * 0.35, seed: Math.floor(R() * 1e6), color: x < MID_X - 700 ? pickR(R, ['#ffb054', '#ffd9a0', '#ff8a4a']) : x > MID_X + 700 ? pickR(R, ['#a765ff', '#d9b8ff', '#ff8a5a']) : pickR(R, NEON) });
   }
   for (let i = 0; i < 90; i++) decor.cracks.push({ x: R() * WORLD_W, y: BAND_TOP + R() * (BAND_BOTTOM - BAND_TOP), n: 3 + Math.floor(R() * 5), a: R() * TAU, seed: Math.floor(R() * 1e6) });
-  for (let x = 380; x < WORLD_W; x += 640) decor.manholes.push({ x, y: laneY(x) + (R() < 0.5 ? -1 : 1) * (60 + R() * 26) });
+  for (const l of LANES) for (let x = l === 1 ? 400 : 1360; x < WORLD_W - (l === 1 ? 0 : 1300); x += 700) decor.manholes.push({ x, y: laneY(x, l) + (R() < 0.5 ? -1 : 1) * (52 + R() * 22) });
   for (let i = 0; i < 26; i++) {
     const x = 150 + R() * (WORLD_W - 300), y = BAND_TOP + 40 + R() * (BAND_BOTTOM - BAND_TOP - 80);
     if (onLane(x, y, 40) || inWall(x, y, 50)) continue;
@@ -124,24 +124,23 @@ const decor = { puddles: [], cracks: [], manholes: [], vents: [], lamps: [], sig
     decor.chalk.push({ x, y, r, n: 5 + Math.floor(R() * 4), a: 0.14 + R() * 0.16, seed: Math.floor(R() * 999) });
   }
   let side = 1;
-  for (let x = 420; x < WORLD_W - 300; x += 330) {
+  for (const l of LANES) for (let x = l === 1 ? 420 : 1260; x < WORLD_W - (l === 1 ? 300 : 1200); x += 380) {
     side = -side;
-    const y = laneY(x) + side * 168;
+    const y = laneY(x, l) + side * 122;
     if (inWall(x, y, 14) || Math.abs(x - MID_X) < 150) continue;
     decor.lamps.push({ x, y, side, color: x < MID_X ? '#ffc878' : '#e6ccff', seed: R() });
   }
   // candles on both sides of the road. The flames have the color of the team
-  for (let x = 520; x < WORLD_W - 500; x += 118) for (const s of [-1, 1]) {
-    const cx = x + s * 29 + (R() - 0.5) * 26;
+  for (const l of LANES) for (let x = l === 1 ? 520 : 1020; x < WORLD_W - (l === 1 ? 500 : 1000); x += 165) for (const s of [-1, 1]) {
+    const cx = x + s * 29 + (R() - 0.5) * 26, q = laneSpot(cx, l, s * (LANE_HALF + 2 + R() * 6));
     if (Math.abs(cx - MID_X) < 170) continue;
-    decor.candles.push({ x: cx, y: laneY(cx) + s * (127 + R() * 7), n: 1 + Math.floor(R() * 3), seed: R() * 50, team: cx < MID_X ? DAWN : DUSK });
+    decor.candles.push({ x: q.x, y: q.y, n: 1 + Math.floor(R() * 3), seed: R() * 50, team: cx < MID_X ? DAWN : DUSK });
   }
-  // signs on the city blocks, on the side that looks at the road
+  // signs on the city blocks. The blocks have a road on both sides
   const words = ['JAZZ', 'HOTEL', 'TAROT', 'DINER', 'PAWN SHOP', 'OPEN ALL NIGHT', 'GIN', 'FUNERALS', 'TAILOR', 'LUCKY 7', 'SEANCE', 'OYSTERS', 'CIGARS', 'WAX MUSEUM', 'BAR', 'PALM READER', 'DANCE HALL', 'OLD BOOKS', 'PHARMACY', 'LOANS', 'CANDLES', 'THE BLACK CAT'];
   BLOCKS.forEach((b, i) => {
-    const south = b.y + b.h / 2 < laneY(b.x + b.w / 2), y = south ? b.y + b.h : b.y;
-    const n = b.w > 300 ? 2 : 1;
-    for (let k = 0; k < n; k++) decor.signs.push({ x: b.x + b.w * (n === 1 ? 0.5 : 0.27 + 0.46 * k), y, z: b.z * 0.62, text: words[(i * 2 + k) % words.length], color: NEON[(i + k * 2) % NEON.length], style: (i + k) % 3, size: 30 + R() * 14, max: b.w * (n === 1 ? 0.92 : 0.44), south, flicker: R() < 0.3, seed: R() * 100 });
+    const n = 2;
+    for (let k = 0; k < n; k++) { const south = (i + k) % 2 === 0; decor.signs.push({ x: b.x + b.w * (0.3 + 0.4 * k), y: south ? b.y + b.h : b.y, z: b.z * 0.62, text: words[(i * 2 + k) % words.length], color: NEON[(i + k * 2) % NEON.length], style: (i + k) % 3, size: 30 + R() * 14, max: b.w * 0.56, south, flicker: R() < 0.3, seed: R() * 100 }); }
   });
   // tall buildings behind the edges of the battlefield
   for (const top of [true, false]) {
@@ -157,11 +156,25 @@ const decor = { puddles: [], cracks: [], manholes: [], vents: [], lamps: [], sig
   for (let i = 0; i < 6; i++) decor.flocks.push({ y: i % 2 ? BAND_TOP + 40 + R() * 240 : BAND_BOTTOM - 40 - R() * 240, z: 330 + R() * 160, speed: (95 + R() * 70) * (i % 2 ? 1 : -1), phase: R() * 9000, n: 4 + Math.floor(R() * 5), seed: Math.floor(R() * 999) });
 })();
 function pickR(R, list) { return list[Math.floor(R() * list.length)]; }
-function strokeLane(g, x0, x1, off, width, style) {
+// A place beside the middle line of a road. off: how far, a: the direction of the road there.
+function laneSpot(x, lane, off) {
+  const a = Math.atan((laneY(x + 5, lane) - laneY(x - 5, lane)) / 10);
+  return { x: x - Math.sin(a) * off, y: laneY(x, lane) + Math.cos(a) * off, a };
+}
+const laneFrom = lane => (lane === 1 ? -80 : 770), laneTo = lane => WORLD_W - laneFrom(lane);         // the outer roads begin under the middle one
+function strokeLane(g, x0, x1, off, width, style, lane) {
   g.beginPath();
-  for (let x = x0; x <= x1; x += 40) g.lineTo(x, laneY(x) + off);
+  for (let x = Math.max(x0, laneFrom(lane)), end = Math.min(x1, laneTo(lane)); ; x = Math.min(end, x + 20)) { if (x > end) break; const q = laneSpot(x, lane, off); g.lineTo(q.x, q.y); if (x === end) break; }
   g.strokeStyle = style; g.lineWidth = width; g.stroke();
 }
+// Places on a road with the same distance between them, also where the road turns.
+const STONE = 27;
+const lanePath = lane => {
+  const out = []; let x = laneFrom(lane);
+  while (x < laneTo(lane)) { const q = laneSpot(x, lane, 0); out.push(q); x += STONE * Math.cos(q.a); }
+  return out;
+};
+const PATHS = LANES.map(lanePath);
 function sideGradient(g, a, b, c) {
   const k = g.createLinearGradient(0, 0, WORLD_W, 0);
   k.addColorStop(0, a); k.addColorStop(0.42, a); k.addColorStop(0.5, b); k.addColorStop(0.58, c); k.addColorStop(1, c);
@@ -208,37 +221,45 @@ function bakeGround(index) {
     else { g.beginPath(); g.arc(f.x, f.y, 62, 0.75, TAU - 0.75); g.quadraticCurveTo(f.x - 26, f.y, f.x + Math.cos(0.75) * 62, f.y + Math.sin(0.75) * 62); g.fill(); for (const [i, j, s] of [[40, -14, 9], [58, 20, 6], [26, 22, 5]]) { polyOn(g, f.x + i, f.y + j, s, 4, 0); g.fill(); } }
   }
   // the road: round cobblestones that follow the curve, with the old streetcar rails in the middle
-  strokeLane(g, a, b, 0, 276, '#6f6555'); strokeLane(g, a, b, 0, 262, '#16120f'); strokeLane(g, a, b, 0, 252, '#1f1b17');
-  const cw = 27, ch = 17.5;
-  for (let k = -7; k <= 7; k++) for (let i = Math.floor(a / cw) - 1; i * cw < b; i++) {
-    const Q = seeded(i * 6151 + k * 3571 + 99), x = i * cw + (k & 1) * cw / 2, y = laneY(x) + k * ch, v = Q(), w = cw - 3 - Q() * 2.5, h = ch - 2.6 - Q() * 2;
-    g.save(); g.translate(x, y); g.rotate(Math.atan((laneY(x + 5) - laneY(x - 5)) / 10));
+  const cw = STONE, ch = 17.5, edge = sideGradient(g, TEAM[DAWN].main, '#cdb58a', TEAM[DUSK].main);
+  for (const lane of [0, 2, 1]) {
+  strokeLane(g, a, b, 0, 232, '#6f6555', lane); strokeLane(g, a, b, 0, 220, '#16120f', lane); strokeLane(g, a, b, 0, 210, '#1f1b17', lane);
+  for (let k = -5; k <= 5; k++) for (let i = 0; i < PATHS[lane].length; i++) {
+    const s = PATHS[lane][i], along = (k & 1) * cw / 2, x = s.x - Math.sin(s.a) * k * ch + Math.cos(s.a) * along, y = s.y + Math.cos(s.a) * k * ch + Math.sin(s.a) * along;
+    if (x < a || x > b) continue;
+    const Q = seeded(i * 6151 + k * 3571 + 99 + lane * 77), v = Q(), w = cw - 3 - Q() * 2.5, h = ch - 2.6 - Q() * 2;
+    g.save(); g.translate(x, y); g.rotate(s.a);
     g.fillStyle = mix('#453f38', v < 0.5 ? '#2d2824' : '#5f574b', Math.abs(v - 0.5) * 1.7); g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 5); g.fill();
     g.fillStyle = `rgba(255,244,220,${0.05 + Q() * 0.09})`; g.beginPath(); g.roundRect(-w / 2 + 2.5, -h / 2 + 1.6, w - 8, h * 0.32, 2.5); g.fill(); g.restore();
   }
-  for (const off of [-52, -26, 26, 52]) { strokeLane(g, a, b, off, 9, 'rgba(12,9,7,.85)'); strokeLane(g, a, b, off, 4, '#7b7264'); strokeLane(g, a, b, off - 1, 1.2, '#cfc4ac'); }
+  if (lane === 1) for (const off of [-46, -22, 22, 46]) { strokeLane(g, a, b, off, 9, 'rgba(12,9,7,.85)', lane); strokeLane(g, a, b, off, 4, '#7b7264', lane); strokeLane(g, a, b, off - 1, 1.2, '#cfc4ac', lane); }
   // brass lines with runes on both sides
-  const edge = sideGradient(g, TEAM[DAWN].main, '#cdb58a', TEAM[DUSK].main);
-  for (const off of [-117, 117]) { strokeLane(g, a, b, off, 13, 'rgba(14,10,7,.9)'); strokeLane(g, a, b, off - 4.5, 1.6, '#a5864a'); strokeLane(g, a, b, off + 4.5, 1.6, '#a5864a'); g.globalAlpha = 0.75; g.strokeStyle = edge; g.lineWidth = 1.7; for (let x = Math.floor(a / 22) * 22; x < b; x += 22) rune(g, x, laneY(x) + off, 3.1, Math.floor(x / 22) + off, 0); g.globalAlpha = 1; }
+  for (const off of [-98, 98]) { strokeLane(g, a, b, off, 13, 'rgba(14,10,7,.9)', lane); strokeLane(g, a, b, off - 4.5, 1.6, '#a5864a', lane); strokeLane(g, a, b, off + 4.5, 1.6, '#a5864a', lane); g.globalAlpha = 0.75; g.strokeStyle = edge; g.lineWidth = 1.7; for (let x = Math.max(Math.floor(a / 22) * 22, laneFrom(lane)); x < Math.min(b, laneTo(lane)); x += 22) { const q = laneSpot(x, lane, off); rune(g, q.x, q.y, 3.1, Math.floor(x / 22) + off, q.a); } g.globalAlpha = 1; }
+  }
   // chalk and paint on the road
-  const tilt = x => Math.atan((laneY(x + 5) - laneY(x - 5)) / 10);
+  const tilt = x => laneSpot(x, 1, 0).a;
   const mark = (x, y, rot, text, font, color) => { if (x < a - 260 || x > b + 260) return; g.save(); g.translate(x, y); g.rotate(rot); g.fillStyle = color; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 0, 0); g.restore(); };
   for (const m of [1, -1]) {
     const X = x => (m === 1 ? x : WORLD_W - x);
-    for (const x of [1010, 1860, 2700]) {     // a brass arrow in the stone, toward the middle
-      g.save(); g.translate(X(x), laneY(X(x)) - 86 * m); g.rotate(tilt(X(x)) + (m === 1 ? 0 : Math.PI)); g.strokeStyle = 'rgba(214,178,106,.6)'; g.lineWidth = 2.6;
+    for (const l of LANES) for (const x of [1450, 2160]) {     // a brass arrow in the stone, toward the middle
+      const q = laneSpot(X(x), l, -72 * m); g.save(); g.translate(q.x, q.y); g.rotate(q.a + (m === 1 ? 0 : Math.PI)); g.strokeStyle = 'rgba(214,178,106,.6)'; g.lineWidth = 2.6;
       g.beginPath(); g.moveTo(-46, 0); g.lineTo(40, 0); g.moveTo(22, -13); g.lineTo(42, 0); g.lineTo(22, 13); g.moveTo(8, -13); g.lineTo(28, 0); g.lineTo(8, 13); g.stroke(); polyOn(g, -54, 0, 7, 4, 0); g.stroke(); g.restore();
     }
-    if (X(2050) > a - 200 && X(2050) < b + 200) { g.strokeStyle = 'rgba(244,234,208,.42)'; ritual(g, X(2050), laneY(X(2050)), 92, 7, 9, 3); }
-    mark(X(1240), laneY(X(1240)) + 82 * m, tilt(X(1240)), m === 1 ? 'DAWN' : 'DUSK', `400 46px ${FONT_SIGN}`, 'rgba(244,234,208,.5)');
-    for (const x of [1330, 2170]) {            // two worn white lines: people cross here
-      g.save(); g.translate(X(x), laneY(X(x))); g.rotate(tilt(X(x))); g.fillStyle = 'rgba(236,226,200,.26)';
-      for (const s of [-30, 24]) for (let k = -104; k < 100; k += 18) g.fillRect(s + (k % 5) * 0.4, k, 7, 15);
+    for (const l of LANES) if (X(2090) > a - 200 && X(2090) < b + 200) { g.strokeStyle = 'rgba(244,234,208,.36)'; ritual(g, X(2090), laneY(X(2090), l), 74, 5 + l, 9 + l, 2.6); }
+    for (const y of [595, 1055]) if (X(1710) > a - 100 && X(1710) < b + 100) {          // short cuts between the roads: run!
+      g.save(); g.translate(X(1710), m === 1 ? y : WORLD_H - y); g.strokeStyle = 'rgba(233,196,106,.7)'; g.lineWidth = 5; g.lineJoin = 'miter'; g.lineCap = 'butt';
+      for (const s of [-1, 1]) for (const d of [26, 44, 62]) { g.beginPath(); g.moveTo(-22, s * (d - 12)); g.lineTo(0, s * d); g.lineTo(22, s * (d - 12)); g.stroke(); }
+      g.restore();
+    }
+    mark(X(1310), laneY(X(1310)) + 70 * m, tilt(X(1240)), m === 1 ? 'DAWN' : 'DUSK', `400 40px ${FONT_SIGN}`, 'rgba(244,234,208,.5)');
+    for (const l of LANES) for (const x of [1710]) {            // two worn white lines: people cross here
+      g.save(); g.translate(X(x), laneY(X(x), l)); g.rotate(laneSpot(X(x), l, 0).a); g.fillStyle = 'rgba(236,226,200,.26)';
+      for (const s of [-30, 24]) for (let k = -84; k < 80; k += 18) g.fillRect(s + (k % 5) * 0.4, k, 7, 15);
       g.restore();
     }
   }
   // ritual ground around towers
-  for (const team of [DAWN, DUSK]) for (const slot of ['inner', 'outer']) {
+  for (const team of [DAWN, DUSK]) for (const slot of ['t0', 't1', 't2', 'inner']) {
     const s = structureLayout(team)[slot];
     if (s.x < a - 140 || s.x > b + 140) continue;
     ritualGround(g, s.x, s.y, 104, TEAM[team].main, 6, 20 + team); g.fillStyle = '#1b1713'; polyOn(g, s.x, s.y, 70, 8, Math.PI / 8); g.fill(); g.strokeStyle = '#6b604f'; g.lineWidth = 4; g.stroke();
@@ -249,11 +270,7 @@ function bakeGround(index) {
     for (let k = 0; k < 6; k++) { const q = k * TAU / 6; g.beginPath(); g.moveTo(m.x + Math.cos(q) * 5, m.y + Math.sin(q) * 5); g.lineTo(m.x + Math.cos(q) * 20, m.y + Math.sin(q) * 20); g.stroke(); }
   }
   for (const v of decor.vents) { if (v.x < a || v.x > b) continue; g.fillStyle = '#5d5447'; g.fillRect(v.x - 34, v.y - 20, 68, 40); g.fillStyle = '#0d0b09'; g.fillRect(v.x - 30, v.y - 16, 60, 32); g.fillStyle = '#6b6254'; for (let k = -26; k <= 26; k += 6.5) g.fillRect(v.x + k - 1.2, v.y - 16, 2.4, 32); g.fillRect(v.x - 30, v.y - 1.5, 60, 3); }
-  // the Warden's places and the camps
-  for (const p of BOSS_PITS) if (Math.abs(p.x - x0 - CHUNK / 2) < 900) {
-    ritualGround(g, p.x, p.y, 240, TEAM[ROGUE].main, 9, 66);
-    ringText(g, 'THE WARDEN SLEEPS HERE · DO NOT WAKE IT · ', p.x, p.y, 178, `600 19px ${FONT_BIG}`, 'rgba(178,226,180,.5)');
-  }
+  // the camps
   for (const k of CAMPS) {
     if (k.x < a - 150 || k.x > b + 150) continue;
     const Q = seeded(Math.floor(k.x + k.y)); g.fillStyle = 'rgba(10,8,6,.42)'; g.beginPath(); g.arc(k.x, k.y, 112, 0, TAU); g.fill(); g.strokeStyle = 'rgba(150,214,160,.34)'; ritual(g, k.x, k.y, 114, 5, 31, 2.6);
@@ -269,17 +286,24 @@ function bakeGround(index) {
     bank(24); g.fillStyle = '#7a705f'; g.fill(); bank(10); g.fillStyle = '#12100d'; g.fill(); bank(0);
     const k = g.createLinearGradient(MID_X - 110, 0, MID_X + 110, 0); k.addColorStop(0, '#0d1f1c'); k.addColorStop(0.5, '#2a5a4c'); k.addColorStop(1, '#0c1d1f'); g.fillStyle = k; g.fill();
     for (let y = -40; y < WORLD_H + 40; y += 44) for (const [x, s] of [[canalL(y) - 17, -1], [canalR(y) + 17, 1]]) { g.fillStyle = '#2a251f'; g.fillRect(x - 13, y - 21, 26, 42); g.fillStyle = '#857a67'; g.fillRect(x - 11, y - 19, 22, 38); g.fillStyle = 'rgba(255,240,210,.14)'; g.fillRect(x - 11, y - 19, 22, 3); if (((y + 40) / 44) % 3 < 1) { g.fillStyle = '#14110e'; g.beginPath(); g.arc(x + s * 1, y, 5.5, 0, TAU); g.fill(); g.strokeStyle = '#b8964f'; g.lineWidth = 2; g.stroke(); } }
-    g.save(); g.translate(MID_X, LANE_MID_Y); g.rotate(Math.atan(150 * Math.PI / MID_X));
-    g.fillStyle = '#1d1814'; g.fillRect(-140, -128, 280, 256);
-    for (let x = -140; x < 140; x += 20) { const Q = seeded(x + 900); g.fillStyle = mix('#5a4632', '#3a2c20', Q()); g.fillRect(x + 1, -120, 18, 240); g.strokeStyle = 'rgba(20,12,6,.45)'; g.lineWidth = 1; for (let i = 0; i < 3; i++) { const q = x + 4 + Q() * 12; g.beginPath(); g.moveTo(q, -118); g.quadraticCurveTo(q + 3, 0, q - 1, 118); g.stroke(); } }
-    for (const s of [-1, 1]) { g.fillStyle = '#1a1613'; g.fillRect(-150, s * 127 - 9, 300, 18); g.strokeStyle = '#8f8069'; g.lineWidth = 2; g.strokeRect(-150, s * 127 - 9, 300, 18); g.beginPath(); for (let x = -150; x < 150; x += 25) { g.moveTo(x, s * 127 - 8); g.lineTo(x + 25, s * 127 + 8); g.moveTo(x + 25, s * 127 - 8); g.lineTo(x, s * 127 + 8); } g.lineWidth = 1.6; g.stroke(); g.fillStyle = '#d8b468'; for (let x = -150; x <= 150; x += 50) { g.beginPath(); g.arc(x, s * 127, 4, 0, TAU); g.fill(); } }
+    for (const l of LANES) {
+    g.save(); g.translate(MID_X, laneY(MID_X, l)); g.rotate(laneSpot(MID_X, l, 0).a);
+    g.fillStyle = '#1d1814'; g.fillRect(-140, -106, 280, 212);
+    for (let x = -140; x < 140; x += 20) { const Q = seeded(x + 900); g.fillStyle = mix('#5a4632', '#3a2c20', Q()); g.fillRect(x + 1, -100, 18, 200); g.strokeStyle = 'rgba(20,12,6,.45)'; g.lineWidth = 1; for (let i = 0; i < 3; i++) { const q = x + 4 + Q() * 12; g.beginPath(); g.moveTo(q, -98); g.quadraticCurveTo(q + 3, 0, q - 1, 98); g.stroke(); } }
+    for (const s of [-1, 1]) { g.fillStyle = '#1a1613'; g.fillRect(-150, s * 106 - 9, 300, 18); g.strokeStyle = '#8f8069'; g.lineWidth = 2; g.strokeRect(-150, s * 106 - 9, 300, 18); g.beginPath(); for (let x = -150; x < 150; x += 25) { g.moveTo(x, s * 106 - 8); g.lineTo(x + 25, s * 106 + 8); g.moveTo(x + 25, s * 106 - 8); g.lineTo(x, s * 106 + 8); } g.lineWidth = 1.6; g.stroke(); g.fillStyle = '#d8b468'; for (let x = -150; x <= 150; x += 50) { g.beginPath(); g.arc(x, s * 106, 4, 0, TAU); g.fill(); } }
     g.restore();
+    }
+    // the Warden's places: two stone islands between the bridges
+    for (const q of BOSS_PITS) {
+      ritualGround(g, q.x, q.y, 116, TEAM[ROGUE].main, 9, 66);
+      ringText(g, 'THE WARDEN SLEEPS HERE · DO NOT WAKE IT · ', q.x, q.y, 84, `600 11px ${FONT_BIG}`, 'rgba(178,226,180,.55)');
+    }
     // the track of the Night Express
     const rail = (off, w, color) => { g.beginPath(); for (let y = -60; y <= WORLD_H + 60; y += 20) g.lineTo(trackX(y) + off, y); g.lineWidth = w; g.strokeStyle = color; g.lineCap = 'butt'; g.stroke(); };
     rail(0, 100, 'rgba(12,9,7,.5)');
     for (let y = -40; y < WORLD_H + 40; y += 26) { g.fillStyle = '#4a3826'; g.fillRect(trackX(y) - 47, y, 94, 11); g.fillStyle = 'rgba(255,226,170,.14)'; g.fillRect(trackX(y) - 47, y, 94, 2); }
     for (const q of [-32, 32]) { rail(q, 12, '#0d0a08'); rail(q, 6, '#7f7565'); rail(q, 1.8, '#e2d8c0'); }
-    for (let y = LANE_MID_Y - 122; y < LANE_MID_Y + 122; y += 30) for (const q of [-1, 1]) { g.fillStyle = '#b8482e'; g.beginPath(); g.arc(trackX(y) + q * 58, y + 6, 4.6, 0, TAU); g.fill(); }
+    for (const l of LANES) for (let y = laneY(MID_X, l) - 96; y < laneY(MID_X, l) + 96; y += 30) for (const q of [-1, 1]) { g.fillStyle = '#b8482e'; g.beginPath(); g.arc(trackX(y) + q * 58, y + 6, 4.6, 0, TAU); g.fill(); }
   }
   // wet places that reflect the lamps
   for (const p of decor.puddles) {
@@ -316,16 +340,18 @@ function bakeLight() {
   g.setTransform(LS, 0, 0, LS, 0, 0); g.globalCompositeOperation = 'lighter'; g.lineJoin = 'round';
   const spot = (x, y, r, color, a, sq) => { g.globalAlpha = a; g.drawImage(glowSprite(color), x - r, y - r * (sq || 1), r * 2, r * 2 * (sq || 1)); g.globalAlpha = 1; };
   const side = al => sideGradient(g, rgba(TEAM[DAWN].main, al), `rgba(190,160,255,${al})`, rgba(TEAM[DUSK].main, al));
-  strokeLane(g, 0, WORLD_W, 0, 250, 'rgba(174,164,146,.24)');
-  for (const off of [-117, 117]) for (const [w, al] of [[34, 0.10], [90, 0.08], [170, 0.06]]) strokeLane(g, 0, WORLD_W, off, w, side(al));
-  for (const c of decor.candles) spot(c.x, c.y, 74 + c.n * 14, TEAM[c.team].main, 0.42);
+  for (const l of LANES) {
+    strokeLane(g, 0, WORLD_W, 0, 210, 'rgba(174,164,146,.24)', l);
+    for (const off of [-98, 98]) for (const [w, al] of [[34, 0.09], [90, 0.07], [150, 0.04]]) strokeLane(g, 0, WORLD_W, off, w, side(al), l);
+  }
+  for (const c of decor.candles) spot(c.x, c.y, 74 + c.n * 14, TEAM[c.team].main, 0.34);
   for (let y = -40; y < WORLD_H + 40; y += 60) spot((canalL(y) + canalR(y)) / 2, y, 190, '#5fbf96', 0.26);
-  for (const l of decor.lamps) { spot(l.x, l.y - l.side * 40, 300, l.color, 0.85); spot(l.x, l.y - l.side * 40, 120, '#fff0d0', 0.5); }
+  for (const l of decor.lamps) { spot(l.x, l.y - l.side * 40, 270, l.color, 0.68); spot(l.x, l.y - l.side * 40, 120, '#fff0d0', 0.5); }
   for (const s of decor.signs) { spot(s.x, s.y + (s.south ? 70 : -70), 220, s.style === 1 ? BULB : s.color, 0.72, 0.8); }
   for (const team of [DAWN, DUSK]) { spot(FOUNTAIN[team].x, FOUNTAIN[team].y, 520, TEAM[team].main, 0.7); spot(FOUNTAIN[team].x, FOUNTAIN[team].y, 300, '#f1ebdd', 0.4); }
-  for (const p of BOSS_PITS) spot(p.x, p.y, 360, TEAM[ROGUE].main, 0.42);
+  for (const p of BOSS_PITS) spot(p.x, p.y, 200, TEAM[ROGUE].main, 0.42);
   for (const p of CAMPS) spot(p.x, p.y, 230, TEAM[ROGUE].main, 0.36);
-  spot(MID_X, LANE_MID_Y, 330, '#ffffff', 0.35);
+  for (const l of LANES) spot(MID_X, laneY(MID_X, l), 260, '#ffffff', 0.32);
   return c;
 }
 
@@ -436,7 +462,7 @@ function drawGround(x0, x1) {
     ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
     for (let i = 0; i < 26; i++) {
       const y = ((i * 171 + t * (46 + (i % 5) * 16)) % (WORLD_H + 160)) - 80;
-      if (y > LANE_MID_Y - 165 && y < LANE_MID_Y + 135) continue;
+      if (LANES.some(l => y > laneY(MID_X, l) - 150 && y < laneY(MID_X, l) + 110) || BOSS_PITS.some(q => Math.abs(y - q.y) < 120)) continue;
       const k = ((i * 37) % 100) / 100, x = lerp(canalL(y) + 14, canalR(y) - 14, k), l = 26 + (i * 13) % 50;
       ctx.strokeStyle = `rgba(150,214,184,${0.06 + (i % 4) * 0.045})`; ctx.lineWidth = 2 + (i % 3) * 1.6;
       ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 7 * Math.sin(y / 60 + i), y + l / 2, lerp(canalL(y + l) + 14, canalR(y + l) - 14, k), y + l); ctx.stroke();
@@ -555,10 +581,12 @@ function drawBuildings(x0, x1) {
   for (const s of decor.signs) {
     const X = px(s.x, s.z), Y = py(s.y, s.z);
     if (X < x0 - 200 || X > x1 + 200 || Y < cam.y - view.h / 2 - 80 || Y > cam.y + view.h / 2 + 80) continue;
-    let a = flick();
+    let a = flick(), see = 1;
     if (s.flicker && !reducedMotion) { const n = Math.sin(t * 1.7 + s.seed) + Math.sin(t * 13 + s.seed * 3); if (n > 1.2) a *= 0.25; }
     const q = signSprite(s), k = Math.min(s.size / 46, (s.max || 1e9) / q.w) * up(s.z), w = q.w * k, h = q.h * k;
-    ctx.globalAlpha = 0.25 + 0.75 * a; ctx.drawImage(q.c, X - w / 2, Y - h / 2, w, h); ctx.globalAlpha = 1;
+    // a sign over your hero gets glassy, so you always see yourself
+    const me = state.mode === 'play' && state.player; if (me && Math.abs(me.x - X) < w / 2 + 40 && Math.abs(me.y - Y) < h / 2 + 40) { a *= 0.3; see = 0.25; }
+    ctx.globalAlpha = (0.25 + 0.75 * a) * see; ctx.drawImage(q.c, X - w / 2, Y - h / 2, w, h); ctx.globalAlpha = 1;
     glow(X, Y, w * 0.7, s.style ? BULB : s.color, (s.style === 2 ? 0.08 : 0.13 + 0.12 * pulse) * a, 0.6);
   }
 }
@@ -671,11 +699,10 @@ function drawMinimap() {
   m.setTransform(1, 0, 0, 1, 0, 0); m.globalAlpha = 1;
   m.fillStyle = '#15120e'; m.fillRect(0, 0, w, h);
   m.fillStyle = '#2c5648'; m.fillRect((MID_X - 90) * kx, 0, 180 * kx, h);
-  m.strokeStyle = '#5b4f45'; m.lineWidth = 200 * ky; m.lineCap = 'butt'; m.beginPath();
-  for (let x = 0; x <= WORLD_W; x += 200) m.lineTo(x * kx, Y(laneY(x)));
-  m.stroke();
+  m.strokeStyle = '#5b4f45'; m.lineWidth = 200 * ky; m.lineCap = 'butt'; m.lineJoin = 'round';
+  for (const l of LANES) { m.beginPath(); for (let x = l === 1 ? 0 : BEACON_X; x <= WORLD_W - (l === 1 ? 0 : BEACON_X); x += 100) m.lineTo(x * kx, Y(laneY(x, l))); m.stroke(); }
   m.fillStyle = '#443a33'; for (const b of BLOCKS) m.fillRect(b.x * kx, Y(b.y), b.w * kx, b.h * ky);
-  m.fillStyle = 'rgba(236,228,209,.28)'; for (const s of STEAM) { m.beginPath(); m.arc(s.x * kx, Y(s.y), 100 * kx, 0, TAU); m.fill(); }
+  m.fillStyle = 'rgba(236,228,209,.28)'; for (const s of STEAM) { m.beginPath(); m.arc(s.x * kx, Y(s.y), 80 * kx, 0, TAU); m.fill(); }
   const dot = (x, y, r, color) => { m.fillStyle = color; m.beginPath(); m.arc(x * kx, Y(y), r * D, 0, TAU); m.fill(); };
   for (const c of state.camps) if (c.units.some(u => u.alive)) { m.strokeStyle = TEAM[ROGUE].main; m.lineWidth = 1.5 * D; const s = 3 * D; m.strokeRect(c.x * kx - s, Y(c.y) - s, s * 2, s * 2); }
   for (const s of state.powers) if (s.type) { const r = (3 + Math.sin(t * 5) * 0.8) * D; m.fillStyle = POWERS[s.type].color; m.beginPath(); m.moveTo(s.x * kx, Y(s.y) - r); m.lineTo(s.x * kx + r, Y(s.y)); m.lineTo(s.x * kx, Y(s.y) + r); m.lineTo(s.x * kx - r, Y(s.y)); m.fill(); }
@@ -704,12 +731,12 @@ function updateCamera(dt, snap) {
   if (ui.cine) { tx = ui.cine.x; ty = ui.cine.y; k = 1 - Math.exp(-dt * 3.2); }
   else if (p) {
     // look a little toward the pointer, so you see more of the place you aim at
-    const lead = p.alive && !ui.paused ? 0.1 : 0, m = mouseWorld();
+    const lead = p.alive && !ui.paused ? 0.1 : 0, m = aimPoint();
     tx = p.x + clamp(m.x - p.x, -700, 700) * lead; ty = p.y + clamp(m.y - p.y, -450, 450) * lead; k = 1 - Math.exp(-dt * 7);
   } else {
     const a = frontCreep(DAWN), b = a && nearestEnemy(a, 1500);
     tx = a ? (b ? (a.x + b.x) / 2 : a.x) : MID_X;
-    ty = laneY(tx) + 40;
+    ty = laneY(tx, a ? a.lane : 1) + 40;
     k = snap ? 1 : 1 - Math.exp(-dt * 1.1);
   }
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;

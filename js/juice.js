@@ -38,7 +38,7 @@ function extraLights(spot) {
   for (const s of state.trails) if (((s.x / 34) | 0) % 2) spot(s.x, s.y, 130, s.h.look.accent, 0.5 * clamp(s.until - state.time, 0, 1));
   const r = state.train;
   if (r.on) for (let i = -1; i < 6; i++) { const y = r.y - r.dir * i * 260; spot(trackX(y), y, i < 0 ? 430 : 260, i < 0 ? '#eafff0' : '#9fe0bc', i < 0 ? 0.55 : 0.3); }
-  else if (r.warned) spot(MID_X, LANE_MID_Y, 420, '#ff5a3a', 0.35 + 0.35 * Math.sin(t * 9));
+  else if (r.warned) for (const l of LANES) spot(MID_X, laneY(MID_X, l), 380, '#ff5a3a', 0.35 + 0.35 * Math.sin(t * 9));
   for (const f of state.fx) if (f.type === 'muzzle') spot(f.x, f.y, 160, f.color, 0.45); else if (f.type === 'sunset') spot(f.x, f.y, 900, '#ffa070', 0.8 * Math.min(1, f.t * 2, (f.life - f.t) * 1.2));
 }
 
@@ -129,7 +129,7 @@ function drawTwin(u) {
 // Where the Twin will come out, and the way it will go. Only the player sees this.
 function drawMemory() {
   const p = state.player;
-  if (!p || !p.alive || p.twinCd > 0 || liveTwin(p) || state.over) return;
+  if (!p || !p.alive || p.level < UNLOCK.twin || p.twinCd > 0 || liveTwin(p) || state.over) return;
   const f = p.tape.f, c = TEAM[DAWN].main;
   if (f.length < 20) return;
   const a = f[0];
@@ -154,7 +154,7 @@ function drawTrack(x0, x1) {
   ctx.strokeStyle = 'rgba(255,220,120,.85)'; ctx.lineWidth = 8; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
   for (let i = 0; i < 16; i++) { const y = ((i * 120 + time * 620) % 1920) - 100, Y = r.dir > 0 ? y : WORLD_H - y, X = trackX(Y); ctx.beginPath(); ctx.moveTo(X - 30, Y - r.dir * 22); ctx.lineTo(X, Y); ctx.lineTo(X + 30, Y - r.dir * 22); ctx.stroke(); }
   ctx.globalCompositeOperation = 'source-over';
-  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = MID_X + sx * 165, y = LANE_MID_Y + sy * 150; disc(x, y, 9, '#14110e'); glow(x, y, 60, '#ff4a2e', (Math.sin(time * 14) * sx > 0 ? 1 : 0.15)); }
+  for (const l of LANES) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = MID_X + sx * 150, y = laneY(MID_X, l) + sy * 122; disc(x, y, 9, '#14110e'); glow(x, y, 60, '#ff4a2e', (Math.sin(time * 14) * sx > 0 ? 1 : 0.15)); }
 }
 function drawTrain() {
   const r = state.train, z = 34, time = clock();
@@ -195,7 +195,7 @@ function drawTrain() {
 }
 
 /* ---------- big posters on the roofs: they show what happens in the match ---------- */
-const BOARDS = BLOCKS.filter(b => b.w >= 330 && Math.abs(b.x + b.w / 2 - MID_X) < 1500).map((b, i) => ({ b, i, x: b.x + b.w / 2, y: b.y + b.h / 2, z: b.z + 34, w: Math.min(330, b.w - 40), page: -1, key: '', c: null, turn: -9 }));
+const BOARDS = BLOCKS.filter(b => b.w >= 330 && true).map((b, i) => ({ b, i, x: b.x + b.w / 2, y: b.y + b.h / 2, z: b.z + 34, w: Math.min(330, b.w - 40), page: -1, key: '', c: null, turn: -9 }));
 const ADS = [['Twin & Sons', 'Be in two places at once', '#8c2f1c'], ['Spook Cola', 'Now with real sugar*', '#7a1f22'], ['Lost Cat', 'Black. Answers to the name Lucifer', '#241c16'], ['Hotel Eternal', 'Sleep when you win', '#33475a'], ['Night Express', 'We do not stop', '#24503a'], ['Dr. Mortis', 'New hearts while you wait', '#5c1624'], ['Midnight Apple', 'One bite is enough', '#6a2a1a'], ['Madame Zora', 'She knows why you are here', '#40306a']];
 const faceImages = {};
 function faceImage(h) {
@@ -223,7 +223,7 @@ function paintBoard(q, page) {
     const h = page.h, t = TEAM[h.team], img = faceImage(h);
     g.fillStyle = mix(t.main, '#8a7550', 0.5); g.fillRect(20, 20, 172, 210); if (img.complete && img.naturalWidth) g.drawImage(img, 20, 20, 172, 210); else q.key = '';
     g.fillStyle = 'rgba(120,84,40,.24)'; g.fillRect(20, 20, 172, 210); g.strokeStyle = ink; g.lineWidth = 4; g.strokeRect(20, 20, 172, 210);
-    fit('WANTED', 335, 52, 60, 250, '#7a1f16'); rule(212, 86, 246, 3); fit(h === state.player ? 'You' : h.def.name, 335, 126, 54, 240, ink); fit('dead or alive', 335, 166, 22, 240, ink, FONT, 600); fit(`${KILL_GOLD + BOUNTY * clamp(h.streak - 1, 0, 5)} dollars`, 335, 204, 36, 240, '#7a1f16', FONT_BIG, 700);
+    fit('WANTED', 335, 52, 60, 250, '#7a1f16'); rule(212, 86, 246, 3); fit(h === state.player ? 'You' : h.def.name, 335, 126, 54, 240, ink); fit('dead or alive', 335, 166, 22, 240, ink, FONT, 600); fit(`${killGold(h.level) + BOUNTY * clamp(h.streak - 1, 0, 5)} dollars`, 335, 204, 36, 240, '#7a1f16', FONT_BIG, 700);
   } else if (page.kind === 'score') {          // the front page of the newspaper
     fit('The Midnight Apple Times', W / 2, 36, 38, W - 50, ink); rule(20, 60, W - 40, 3); rule(20, 66, W - 40, 1); fit('WAR FOR THE NIGHT', W / 2, 88, 26, W - 70, ink, FONT_BIG, 700); rule(20, 106, W - 40, 1);
     fit(String(page.a), 128, 164, 92, 160, '#8f4f0c', FONT_BIG, 700); fit(String(page.b), 352, 164, 92, 160, '#4b2a86', FONT_BIG, 700); fit('Dawn', 128, 224, 24, 120, ink, FONT_BIG, 700); fit('Dusk', 352, 224, 24, 120, ink, FONT_BIG, 700); fit('to', 240, 168, 32, 60, ink, FONT, 600);
@@ -263,7 +263,7 @@ function drawTape() {
   g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const e of events) {
     const x = X(e.t); if (x < 6) continue;
-    if (e.kind === 'attack') { g.fillStyle = e.tgt.kind === 'hero' ? '#ff6a4a' : '#f1e6cc'; g.fillRect(x - 1, 6, 2.5, 9); continue; }
+    if (e.kind === 'attack') { g.fillStyle = !e.tgt ? '#ff6a4a' : '#f1e6cc'; g.fillRect(x - 1, 6, 2.5, 9); continue; }
     g.fillStyle = e.kind === 'cast' && p.def.abilities[e.i].ult ? BRASS : '#f0eadc'; g.fillRect(x - 8, 3, 16, 15); g.fillStyle = '#15120e'; g.font = `700 12px ${FONT}`; g.fillText(e.kind === 'cast' ? keyName(e.i)[0] : keyName(4)[0], x, 11.5);
   }
   if (!events.length && !live) { g.fillStyle = '#cec6b7'; g.font = `600 14px ${FONT}`; g.fillText('Your last 5 seconds', W / 2, 12); }

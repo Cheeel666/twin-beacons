@@ -135,6 +135,17 @@ kbd { font: 700 13px/1 var(--body); display: inline-block; padding: 3px 6px 2px;
 .ability.twinKey.wait { --line: var(--edge2); --fill: linear-gradient(160deg, #372d25, #1a1511); } .ability.twinKey.wait .key { background: #aea391; }
 #tape { position: absolute; right: 20px; bottom: calc(100% + 8px); width: 300px; height: 32px; }
 
+/* ---------- joysticks on the screen ---------- */
+#game, #hud .ability { touch-action: none; }
+.stick { position: absolute; width: 150px; height: 150px; margin: -75px 0 0 -75px; left: 150px; top: calc(100vh - 150px); border-radius: 50%; background: rgba(23, 18, 14, .34); box-shadow: inset 0 0 0 3px rgba(233, 196, 106, .45); opacity: .6; }
+.stick i { position: absolute; inset: 40px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #f1e6cc, #a5864a); box-shadow: 0 0 0 3px rgba(15, 12, 10, .7); }
+.stick.attack { left: calc(100vw - 150px); box-shadow: inset 0 0 0 3px rgba(255, 95, 76, .6); } .stick.attack i { background: radial-gradient(circle at 40% 35%, #ffb09a, #b8301f); } .stick.on { opacity: 1; }
+.sticks .abilities { position: absolute; left: 50%; bottom: 228px; width: 262px; margin-left: calc(50vw - 282px); flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
+.sticks .ability .key, .sticks .btn kbd { display: none; } .sticks #offer.small { right: 300px; }
+/* things that are not open yet */
+.ability.off, .ability.locked .cost { display: none; } .ability.new { --line: #fff; animation: newKey 1s ease-in-out infinite alternate; } @keyframes newKey { to { filter: brightness(1.5); } }
+.pips i.gate { width: 11px; height: 18px; }
+
 /* ---------- Swing ---------- */
 #flow { position: absolute; right: 22px; top: 34%; width: 320px; text-align: right; opacity: 0; transform: translateX(20px); transition: opacity .3s, transform .3s; } #flow.show { opacity: 1; transform: none; }
 #flow strong { display: block; font: 400 38px/1 var(--sign); color: var(--fc, var(--soft)); text-shadow: 0 0 26px var(--fc, transparent), 0 2px 4px #000; } #flow i { position: relative; display: block; width: 230px; height: 9px; margin: 8px 0 7px auto; background: rgba(20, 16, 13, .82); box-shadow: 0 0 0 1px rgba(193, 176, 148, .4); } #flow i::after { content: ""; position: absolute; inset: 2px; background: var(--fc, #cec6b7); transform-origin: right; transform: scaleX(var(--k, 0)); transition: transform .12s; }
