@@ -10,9 +10,18 @@ A battle-arena game (MOBA) that you play in the browser. The place is the **Midn
 
 Download the project and open `index.html` in a browser. There is nothing to install or build.
 
-You need a keyboard and a mouse or trackpad. The page loads its fonts from Google Fonts. Without internet, the game still works with your system fonts.
+You need a keyboard and a mouse or trackpad. The game works without internet too. Only playing with friends needs it.
 
 If the game runs slowly, open **Settings** and choose a lower graphics quality. "Auto" does this for you.
+
+## Install it as an app
+
+The online version can be an app on your computer, with its own icon and window. After the first visit it also opens without internet.
+
+- **Chrome or Edge:** click **Install** in the game menu.
+- **Safari on a Mac:** choose **File**, then **Add to Dock**.
+
+With internet, the app always opens the newest version, so you never need to update it yourself. In Chrome and Edge the app and the browser share your progress. In Safari the app has its own progress.
 
 ## Play with friends
 
@@ -139,8 +148,14 @@ Plain JavaScript, no build step and no libraries. The files load in this order:
 | `js/ui.js` | Menu, shop, score table, keyboard and mouse |
 | `js/relay.js` | The connection to a friend: direct and over message servers, lost messages, changing the way |
 | `js/net.js` | Playing with friends: room, connection, sending the match |
+| `js/pwa.js` | The game as an app: the Install button |
 | `js/main.js` | Starting and ending a match, the main loop |
 | `css/style.css` | The look of the menus and panels |
+| `sw.js` | Saves a copy of the game, so it opens without internet |
+| `manifest.webmanifest` | Name, icon and window of the installed app |
+| `fonts/`, `icons/` | The three fonts (SIL Open Font License) and the app icons |
+
+**New file in the game?** Add it to the list in `sw.js` too. Without this, the game does not work offline.
 
 To change the balance, start with `js/data.js`.
 
