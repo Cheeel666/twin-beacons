@@ -33,6 +33,7 @@ Good to know:
 - Send a link from the online version of the game. A link from your own computer works only there.
 - The browsers connect directly to each other, so players can technically see each other's internet (IP) address. Play with people you know.
 - Some networks (offices, schools, some mobile networks and VPNs) block direct connections. Then the match goes over a free public message server, a little slower. The game uses all ways at the same time and changes the way by itself, also in the middle of a match. The menu tells you which way you have.
+- Your own hero moves at once, also with a slow connection. Everything else (hits, abilities, other heroes) comes from the host, with the delay that you see in the corner at the bottom left. Under 150 ms is good. If it is more than 250 ms, turn off your VPN for the match: this helps the most.
 - If the connection breaks or somebody refreshes the page, the game comes back by itself. The host clicks **Play with friends** again after a refresh. The invite link stays the same until the host leaves the room or closes the tab.
 - It does not work? Both of you: click **Copy connection report** in the menu. It shows which way works and which does not. There are no internet addresses in it.
 - Your button says **Connecting…** until your friend can see you. After that it says **Waiting for the host**.

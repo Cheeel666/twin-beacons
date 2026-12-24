@@ -10,7 +10,7 @@
      the match while there is no direct way.
 
    A "link" is the connection to one friend. It gives every message a number, asks for lost messages again,
-   and always uses the best way that works now. It can change the way in the middle of a match.
+   and always uses the fastest way that works now. It can change the way in the middle of a match.
 
    Everybody can listen to a public server. So every message there is encrypted, with a key made from
    the name of the room. Only people with the invite link know that name.
@@ -18,12 +18,13 @@
 const LINES = [
   { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
   { name: 'shiftr', url: 'wss://public.cloud.shiftr.io:443/mqtt', login: 'public' },
-  { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt', cost: 3 },          // it loses many messages: only when the others are much slower
+  { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt', cost: 20 },         // it loses many messages: only when nothing else works
 ];
 // These servers only tell a browser its own internet address.
 const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478', 'stun:stun.nextcloud.com:443'] }] };
 const RELAY_EVERY = 1 / 15;           // seconds between two pictures of the match over a line: be polite to a free server
 const SIGNAL = '\u0001';              // a message that starts with this helps to make the direct way. The game does not see it
+const PACK = '\u0002';                // and this: a list of messages in one
 
 const openWire = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -115,30 +116,36 @@ const openWire = (() => {
     const post = (line, to, plain) => { out = out.then(async () => { const body = await seal(to, plain); line.send(to, body); }).catch(() => {}); };       // the queue keeps the right order
 
     function makeLink(who) {
-      const on = { open: [], data: [], close: [] }, to = inboxOf(host ? who : 'host'), ways = new Map(), queue = [], early = new Map(), pcs = new Map();
-      let sent = 0, came = 0, owe = 0, askAt = 0, cur = null, bye = null, closed = false, least = 1000, room = 6, heardAt = performance.now(), dialAt = 0, dials = 0;
+      const on = { open: [], data: [], close: [] }, to = inboxOf(host ? who : 'host'), ways = new Map(), queue = [], held = [], early = new Map(), pcs = new Map();
+      let sent = 0, came = 0, owe = 0, askAt = 0, cur = null, spare = null, bye = null, closed = false, least = 1000, room = 6, heldAt = 0, heardAt = performance.now(), dialAt = 0, dials = 0, tryNo = 0;
       const fire = (name, v) => { for (const fn of on[name]) fn(v); };
       const write = (way, kind, n, body = '') => way.out([kind, who, n, came, body].join('|'));
       const direct = () => { for (const w of ways.values()) if (w.direct && fresh(w)) return w; return null; };
-      const pause = w => (w.direct ? 600 : direct() ? 4000 : 1000);                   // ms between two pings
+      const pause = w => (w.direct ? 600 : 1000);                   // ms between two pings
       const fresh = (w, now = performance.now()) => now - w.heard < (w.direct ? 2000 : pause(w) * 3 + 1500);
-      const speed = w => (w.rtt === null ? 5000 : w.rtt * (w.line ? w.line.cost : 1)) + w.bad * 500;       // bad: it answers, but it loses messages of the game
+      const cost = w => (w.line ? w.line.cost : 0.7);          // a direct way is a little better than a line with the same delay
+      // rtt: the time of an answer. dev: how uneven it is. bad: it answers, but it loses messages of the game
+      const speed = w => (w.rtt === null ? 5000 : (w.rtt + 2 * w.dev) * cost(w)) + w.bad * 500;
+      const full = w => w.rtt > 900 && w.rtt > 3 * w.best;          // much slower than before: too many messages wait there, so do not send more than needed
       function choose() {
-        const good = [...ways.values()].filter(w => fresh(w)).sort((a, b) => speed(a) - speed(b));
-        let best = good.find(w => w.direct) || good[0] || null;
-        if (best && cur && !best.direct && !cur.direct && good.includes(cur) && speed(best) > speed(cur) * 0.6) best = cur;      // do not jump between two lines that are almost the same
+        const good = [...ways.values()].filter(w => fresh(w) && (!w.direct || w.rtt !== null)).sort((a, b) => speed(a) - speed(b));
+        let best = good[0] || null;
+        if (best && cur && good.includes(cur) && speed(best) > speed(cur) * 0.7) best = cur;      // do not jump between two ways that are almost the same
         if (best && best !== cur) log(`${host ? 'friend ' + who.slice(0, 4) : 'host'}: now over ${best.name}`);
-        if (best && best !== cur) { cur = best; for (const m of queue) again(m); }         // what was on its way over the old one is probably lost
+        if (best && best !== cur) { cur = best; if (cur.rtt) least = cur.rtt; for (const m of queue) again(m); }         // what was on its way over the old one is probably lost
+        spare = cur && cur.rtt !== null && cur.rtt + 2 * cur.dev > 130 && !full(cur) ? good.find(w => w !== cur && w.rtt !== null && cost(w) <= 1 && !full(w)) || null : null;
         return best;
       }
-      const wayOf = line => { let w = ways.get(line); if (!w) ways.set(line, w = { name: line.name, line, out: plain => post(line, to, plain), rtt: null, bad: 0, heard: -1e9, pinged: -1e9 }); return w; };
+      // An uneven way: send everything over a second one too. The first copy that arrives counts.
+      const both = (kind, n, body) => { if (cur) write(cur, kind, n, body); if (spare) write(spare, kind, n, body); };
+      const wayOf = line => { let w = ways.get(line); if (!w) ways.set(line, w = { name: line.name, line, out: plain => post(line, to, plain), rtt: null, best: 1e9, dev: 0, bad: 0, heard: -1e9, pinged: -1e9 }); return w; };
       // room: how many messages can be on their way over a line. A slow server gets fewer, so the pictures are not old when they arrive.
       function gotUpTo(n) {
         const now = performance.now(); let m = null;
         while (queue.length && queue[0].n <= n) m = queue.shift();
         if (m) room = now - m.born > Math.max(350, 1.8 * least) ? Math.max(1, room * 0.75) : Math.min(12, room + 0.25);
       }
-      function answer(hole, way = cur) { if (!way) return; owe = 0; askAt = performance.now(); write(way, 'a', 0, hole ? '!' : ''); }
+      function answer(hole, way = cur) { if (!way) return; owe = 0; askAt = performance.now(); if (way === cur) both('a', 0, hole ? '!' : ''); else write(way, 'a', 0, hole ? '!' : ''); }
       function again(m, everywhere) {
         m.at = performance.now(); if (everywhere) m.tries++;
         for (const w of everywhere ? ways.values() : [cur]) if (w) write(w, 'd', m.n, m.body);
@@ -147,17 +154,26 @@ const openWire = (() => {
         open: false, peer: who, on(name, fn) { on[name].push(fn); },
         get slow() { return !cur || !cur.direct; },
         get way() { return cur ? cur.name : ''; },
+        get rtt() { return least; },                                                           // ms for an answer in a good moment
+        get delay() { return cur && cur.rtt !== null ? Math.round(cur.rtt + cur.dev) : 0; },   // and now
         // Too many messages are on their way, or they need too long: wait, so there is no queue of old pictures.
         get busy() {
           if (!cur) return true;
+          if (held.length) return true;
           if (cur.direct) return queue.length > 40 || cur.channel.bufferedAmount > 8000;
           return queue.length >= room || (queue.length > 0 && performance.now() - queue[0].born > Math.max(400, 1.5 * least));
         },
         send(body) {
           if (!link.open) return;
+          // The server is full: pack the messages of a short time into one.
+          if (cur && !cur.direct && full(cur) || held.length) { held.push(body); if (held.length < 40) return; }
+          link.ship(body);
+        },
+        ship(body) {
+          if (held.length) { body = held.length > 1 ? PACK + JSON.stringify(held) : held[0]; held.length = 0; }
           const way = choose(), now = performance.now(), m = { n: ++sent, body, at: now, born: now, tries: 0 };
           queue.push(m); owe = 0;
-          if (way) write(way, 'd', m.n, body);
+          if (way) both('d', m.n, body);
         },
         close(quiet) {
           if (closed) return;
@@ -173,7 +189,7 @@ const openWire = (() => {
           const now = performance.now();
           way.heard = heardAt = now;
           if (kind === 'p') write(way, 'q', n);
-          else if (kind === 'q') { const t = Math.max(1, now - n); way.rtt = way.rtt === null ? t : way.rtt * 0.7 + t * 0.3; if (way === cur) least = Math.min(least * 1.02, t); }          // least: the time of an answer when there is no queue
+          else if (kind === 'q') { const t = Math.max(1, now - n); way.dev = way.rtt === null ? t / 4 : way.dev * 0.8 + Math.abs(t - way.rtt) * 0.2; way.rtt = way.rtt === null ? t : way.rtt * 0.8 + t * 0.2; way.best = Math.min(way.best * 1.01, t); if (way === cur) least = Math.min(least * 1.02, t); }          // least: the time of an answer when there is no queue
           else if (kind === 'x') { link.close(true); fire('close'); return; }
           if (!link.open && (kind === 'p' || kind === 'q')) { link.open = true; choose(); seal(to, ['x', who, 0, 0, ''].join('|')).then(b => { bye = b; }); fire('open'); }
           if (!cur || !fresh(cur, now)) choose();
@@ -181,12 +197,14 @@ const openWire = (() => {
           if (kind === 'a' && body === '!' && queue.length && now - queue[0].at > (cur && cur.rtt || 200) * 0.8) again(queue[0]);
           if (kind !== 'd') return;
           owe++;
-          if (n <= came) { answer(early.size > 0, way); return; }          // a copy: our answer was lost, so give it on the way that works
+          if (n <= came) { if (now - askAt > 250) answer(early.size > 0, way); return; }          // a copy. If it comes late, our answer was lost, so give it on the way that works
           if (n < came + 500) early.set(n, body);
           while (early.has(came + 1)) {
             const b = early.get(++came); early.delete(came);
-            if (b[0] === SIGNAL) signal(b.slice(1)); else fire('data', b);
-            if (closed) return;
+            for (const one of b[0] === PACK ? JSON.parse(b.slice(1)) : [b]) {
+              if (one[0] === SIGNAL) signal(one.slice(1)); else fire('data', one);
+              if (closed) return;
+            }
           }
           if (early.size && now - askAt > 80) answer(true); else if (owe >= 3) answer(false);
         },
@@ -196,14 +214,15 @@ const openWire = (() => {
           for (const w of ways.values()) if (now - w.pinged > pause(w)) { w.pinged = now; w.bad *= 0.96; write(w, 'p', Math.round(now)); }
           if (!link.open) return;
           choose();
-          if (owe && now - askAt > (cur && cur.direct ? 100 : 180)) answer(early.size > 0);
+          if (held.length && now - heldAt > 300) { heldAt = now; link.ship(); }
+          if (owe && now - askAt > (cur && cur.direct ? 100 : cur && full(cur) ? 500 : 180)) answer(early.size > 0);
           // No answer for too long: send the oldest message again, over all ways. Only this one, because a slow server gets slower with every copy.
           const first = queue[0], wait = first && Math.max(cur && cur.direct ? 500 : 700, 3 * (cur && cur.rtt || 300)) * Math.min(4, 2 ** first.tries);
           if (first && now - first.at > wait) { if (cur) cur.bad = Math.min(8, cur.bad + 1); again(first, true); }
           if (!host && !direct() && now > dialAt) dial(now);
         },
         get idle() { return performance.now() - heardAt; },
-        about: () => `${link.open ? 'connected' : 'no answer yet'}, now: ${cur ? cur.name : 'nothing'}, waiting messages: ${queue.length}\n` + [...ways.values()].map(w => `    ${w.name}: ${w.heard < 0 ? 'no answer from the friend' : `${fresh(w) ? 'works' : 'silent'}, ${w.rtt === null ? '?' : Math.round(w.rtt)} ms`}`).join('\n')
+        about: () => `${link.open ? 'connected' : 'no answer yet'}, now: ${cur ? cur.name : 'nothing'}, waiting messages: ${queue.length}\n` + [...ways.values()].map(w => `    ${w.name}: ${w.heard < 0 ? 'no answer from the friend' : `${fresh(w) ? 'works' : 'silent'}, ${w.rtt === null ? '?' : Math.round(w.rtt)} ms, uneven by ${Math.round(w.dev)} ms`}`).join('\n')
           + [...pcs.values()].map(t => `\n    direct try ${t.n}: ${t.pc.iceConnectionState}, own addresses: ${[...t.own].join(' ') || 'none'}, friend: ${[...t.other].join(' ') || 'none'}`).join(''),
       };
 
@@ -211,11 +230,11 @@ const openWire = (() => {
       const tell = m => link.send(SIGNAL + JSON.stringify(m));
       const kindOf = c => (/ typ (\w+)/.exec(c) || [])[1] + (/ tcp /i.test(c) ? '/tcp' : '');
       function makePc(n) {
-        for (const [k, t] of pcs) if (k < n - 1 && !(t.way && fresh(t.way))) { t.pc.close(); pcs.delete(k); }        // keep the last one: it can still work
-        const pc = new RTCPeerConnection(ICE), t = { n, pc, own: new Set(), other: new Set(), ice: [], way: null };
+        for (const [k, t] of pcs) if (k < n - 1 && !(t.way && (fresh(t.way) || performance.now() - t.openAt < 5000))) { t.over = true; t.pc.close(); pcs.delete(k); }        // keep the last one: it can still work
+        const pc = new RTCPeerConnection(ICE), t = { n, pc, own: new Set(), other: new Set(), ice: [], found: [], way: null, openAt: 0, over: false };
         pcs.set(n, t);
-        pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) { t.own.add(kindOf(e.candidate.candidate)); tell({ n, ice: e.candidate.toJSON() }); } };
-        pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'failed') { log(`direct try ${n}: failed`); if (!direct()) dialAt = Math.min(dialAt, performance.now() + 1000); } };
+        pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) { t.own.add(kindOf(e.candidate.candidate)); if (t.found.push(e.candidate.toJSON()) === 1) setTimeout(() => { if (!t.over) tell({ n, ice: t.found.splice(0) }); }, 150); } };          // many addresses in one message
+        pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'failed') { log(`direct try ${n}: failed`); } };
         return t;
       }
       function useChannel(t, channel) {
@@ -223,17 +242,18 @@ const openWire = (() => {
           if (closed) return;
           log(`direct try ${t.n}: open`);
           const now = performance.now();
-          t.way = { name: 'direct', direct: true, channel, out: plain => { if (channel.readyState === 'open') try { channel.send(plain); } catch (e) { /* the message is sent again later */ } }, rtt: null, bad: 0, heard: -1e9, pinged: now };
+          t.way = { name: 'direct', direct: true, channel, out: plain => { if (channel.readyState === 'open') try { channel.send(plain); } catch (e) { /* the message is sent again later */ } }, rtt: null, best: 1e9, dev: 0, bad: 0, heard: -1e9, pinged: now }; t.openAt = now;
           ways.set(t, t.way); write(t.way, 'p', Math.round(now));          // it counts only after an answer
         };
         channel.onmessage = e => { if (typeof e.data === 'string' && t.way) read(t.way, e.data, link); };
-        channel.onclose = () => { if (t.way) log(`direct try ${t.n}: closed`); ways.delete(t); t.way = null; if (!closed) dialAt = Math.min(dialAt, performance.now() + 500); };
+        // Only a way that worked before is worth a new try at once. Otherwise every closed try would start the next one, and their messages would fill the line.
+        channel.onclose = () => { const worked = t.way && t.way.rtt !== null && !t.over; if (t.way) log(`direct try ${t.n}: closed`); ways.delete(t); t.way = null; if (worked && !closed) { dials = 0; dialAt = performance.now() + 500; } };
       }
       async function dial(now) {
         if (!window.RTCPeerConnection) { dialAt = Infinity; return; }
-        dialAt = now + (dials < 3 ? 4000 : dials < 8 ? 8000 : 30000); dials++;
+        dialAt = now + (dials < 3 ? 5000 : dials < 6 ? 12000 : 60000); dials++; tryNo++;
         try {
-          const t = makePc(dials); useChannel(t, t.pc.createDataChannel('game'));
+          const t = makePc(tryNo); useChannel(t, t.pc.createDataChannel('game'));
           await t.pc.setLocalDescription(await t.pc.createOffer());
           tell({ n: t.n, sdp: t.pc.localDescription.toJSON() });
         } catch (e) { log('direct: ' + e.message); }
@@ -249,7 +269,7 @@ const openWire = (() => {
           await t.pc.setRemoteDescription(m.sdp);
           if (host) { await t.pc.setLocalDescription(await t.pc.createAnswer()); tell({ n: t.n, sdp: t.pc.localDescription.toJSON() }); }
           for (const c of t.ice.splice(0)) await t.pc.addIceCandidate(c).catch(() => {});
-        } else if (m.ice) { t.other.add(kindOf(m.ice.candidate)); if (t.pc.remoteDescription) await t.pc.addIceCandidate(m.ice).catch(() => {}); else t.ice.push(m.ice); }
+        } else if (Array.isArray(m.ice)) for (const c of m.ice.slice(0, 40)) { t.other.add(kindOf(c.candidate)); if (t.pc.remoteDescription) await t.pc.addIceCandidate(c).catch(() => {}); else t.ice.push(c); }
       }
       links.set(who, link); link.wayOf = wayOf;
       return link;
