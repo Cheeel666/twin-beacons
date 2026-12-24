@@ -175,7 +175,7 @@ function fromGuest(conn, m) {
     net.sent = ''; refreshLobby();
   } else if (!g) return;
   else if (m.k === 'pick') { takePick(g, m); net.sent = ''; refreshLobby(); }
-  else if (m.k === 'order') { if (playing && goodOrder(m.o)) runOrder(g.h, m.o[0], m.o.slice(1)); }
+  else if (m.k === 'order') { if (playing && goodOrder(m.o)) { runOrder(g.h, m.o[0], m.o.slice(1)); if (Number.isInteger(m.n)) g.order = [m.n, round(state.time, 1000)]; } }
   else if (m.k === 'bye') dropGuest(conn);
 }
 function dropGuest(conn) {
@@ -218,7 +218,7 @@ function startOnline() {
 }
 function sendStart(g, h) {
   const crowd = state.heroes.filter(o => !o.oneLife);          // hunters of the Night Shift come later, with the snapshots
-  Object.assign(g, { h, known: crowd.length, events: [], units: new Map(), shots: new Set(), aoes: new Set(), rows: {} });
+  Object.assign(g, { h, order: null, known: crowd.length, events: [], units: new Map(), shots: new Set(), aoes: new Set(), rows: {} });
   send(g.conn, {
     k: 'start', type: state.type, diff: state.diff, me: h.slot, t: round(state.time, 1000), teams: [0, 1].map(t => crowd.filter(o => o.team === t).map(o => o.def.id)),
     crew: state.heroes.filter(o => o.team === DAWN).map(o => ({ gadget: o.gadget, paint: o.paint || 'factory', nick: o.nick })),
@@ -332,6 +332,7 @@ function sendSnaps(last) {
     heroes.forEach((row, i) => { if (g.rows[i] !== row) { g.rows[i] = row; changed.push(`[${i},${row}]`); } });
     add('h', changed);
     const own = JSON.stringify(ownRow(g.h)); if (g.rows.own !== own) { g.rows.own = own; parts.push(`"me":${own}`); }
+    if (g.order && g.rows.order !== g.order) { g.rows.order = g.order; parts.push(`"o":[${g.order}]`); }          // the last order that came, and when
     if (g.rows.world !== world) { g.rows.world = world; parts.push(`"w":${world}`); }
     if (sums) parts.push(`"sum":${JSON.stringify(state.heroes.map(h => [h.sum.hero, h.sum.build, h.sum.heal, h.sum.taken, h.sum.earned, h.sum.twin].map(Math.round)))}`);
     if (g.events.length) { parts.push(`"e":${JSON.stringify(g.events)}`); g.events = []; }
@@ -381,7 +382,8 @@ function showWay() {
 }
 function sendOrder(kind, args) {
   plan(kind, args);
-  send(net.conn, { k: 'order', o: [kind, ...args.map(a => (typeof a === 'number' ? round(a) : a))] }); }
+  ahead.sent.push(performance.now()); if (ahead.sent.length > 400) ahead.sent.shift();
+  send(net.conn, { k: 'order', n: ++ahead.no, o: [kind, ...args.map(a => (typeof a === 'number' ? round(a) : a))] }); }
 
 function startAsGuest(m) {
   const teams = m.teams.map(t => t.map(id => known(HEROES, id, 'archer')));
@@ -391,7 +393,7 @@ function startAsGuest(m) {
   startPlay({ type: known(MODES, m.type, 'team'), diff: known(DIFFS, m.diff, 'normal'), teams, crew, me: m.me });
   for (const h of state.heroes) { h.mods = []; h.modPicks = 0; h.offer = null; recomputeStats(h); }          // the host knows the real ones
   Object.assign(sight, { units: new Map(), shots: new Map(), queue: [], t: m.t, snap: null, lastT: m.t, base: null, late: 0.03, ways: [] });
-  state.time = m.t; ahead.on = false; ahead.hostX = null;
+  state.time = m.t; ahead.on = false; ahead.hostX = ahead.got = null;
   [...state.heroes, ...structuresOf(DAWN), ...structuresOf(DUSK)].forEach((u, i) => { u.id = m.ids[i]; u.sx = u.x; u.sy = u.y; u.sf = u.facing; sight.units.set(u.id, u); });
 }
 
@@ -488,8 +490,8 @@ function takeSnap(s, quiet) {
 
 // The guest's own hero does not wait for the host: it starts to walk at once.
 // We remember where it was (past). When a picture comes from the host, we compare it with the place where our hero was
-// when the host got those orders. The difference (ex, ey) goes away in small steps, so the hero does not jump.
-const ahead = { on: false, x: 0, y: 0, realX: 0, realY: 0, hostX: null, hostY: null, ex: 0, ey: 0, cx: 0, cy: 0, speed: 0, go: null, steer: null, chase: 0, past: [] };
+// at the same time after the same order. The difference (ex, ey) goes away in small steps, so the hero does not jump.
+const ahead = { on: false, x: 0, y: 0, realX: 0, realY: 0, hostX: null, hostY: null, ex: 0, ey: 0, cx: 0, cy: 0, speed: 0, go: null, steer: null, chase: 0, past: [], no: 0, sent: [], got: null };          // no, sent: the number of the last order, and when we sent the orders. got: the last one that the host has
 function startAhead(p) { Object.assign(ahead, { on: true, x: p.x, y: p.y, realX: p.x, realY: p.y, ex: 0, ey: 0, cx: 0, cy: 0, speed: p.speed, go: null, steer: null, chase: 0, past: [] }); }
 function plan(kind, [x, y]) {
   if (!['go', 'steer', 'stop', 'attack', 'sweep', 'home'].includes(kind)) return;
@@ -499,8 +501,14 @@ function plan(kind, [x, y]) {
 function compare(m) {
   const row = state.player && (m.u || []).find(r => r[0] === state.player.id);
   if (row) { ahead.hostX = row[1]; ahead.hostY = row[2]; }          // also during the intro: a hero who stands still is sent only once
+  if (m.o) ahead.got = m.o;
   if (!ahead.on || ahead.hostX === null) return;
-  const when = (m.t + sight.base) * 1000 - net.conn.rtt - 15, was = ahead.past.findLast(q => q.at <= when) || ahead.past[0];
+  let was = ahead.past[ahead.past.length - 1];
+  if (ahead.got) {
+    const [n, t] = ahead.got, i = ahead.sent.length - 1 - (ahead.no - n), when = ahead.sent[i] + (m.t - t) * 1000;
+    if (when > ahead.sent[i + 1]) return;          // here our hero follows a newer order that the host does not have yet
+    if (i >= 0) was = ahead.past.findLast(q => q.at <= when) || ahead.past[0];
+  }
   if (!was) return;
   ahead.ex = ahead.hostX - was.x - (ahead.cx - was.cx); ahead.ey = ahead.hostY - was.y - (ahead.cy - was.cy);
 }

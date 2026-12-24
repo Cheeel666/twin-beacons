@@ -154,8 +154,7 @@ const openWire = (() => {
         open: false, peer: who, on(name, fn) { on[name].push(fn); },
         get slow() { return !cur || !cur.direct; },
         get way() { return cur ? cur.name : ''; },
-        get rtt() { return least; },                                                           // ms for an answer in a good moment
-        get delay() { return cur && cur.rtt !== null ? Math.round(cur.rtt + cur.dev) : 0; },   // and now
+        get delay() { return cur && cur.rtt !== null ? Math.round(cur.rtt + cur.dev) : 0; },          // ms for an answer
         // Too many messages are on their way, or they need too long: wait, so there is no queue of old pictures.
         get busy() {
           if (!cur) return true;
