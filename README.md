@@ -1,8 +1,10 @@
 # Twin Beacons
 
-A battle-arena game (MOBA) that you play in the browser. The place is the **Midnight Apple**: a dark New York of the 1930s where magic is real. Ghouls wear hats, a ghost train crosses the street, and something with too many legs sleeps under the canal. One road, two gangs, one long night. Play alone, or in one team with up to four friends. Break the towers and destroy the enemy Beacon before yours goes dark.
+A battle-arena game (MOBA) that you play in the browser. The place is the **Midnight Apple**: a dark New York of the 1930s where magic is real. Ghouls wear hats, a ghost train crosses the street, and something with too many legs sleeps under the canal. Three roads, two gangs, one long night. Play alone, or in one team with up to four friends. Break the towers and destroy the enemy Beacon before yours goes dark.
 
-**The special thing: you have a Twin.** Press Space, and a ghost of you does your last 5 seconds again: the same steps, attacks and abilities. Press Space again, and you change places with it. It explodes where you stood. So you can attack from two sides, trick an enemy, or save yourself.
+You start with almost nothing: you can walk and attack. Fight ghouls first. Abilities and other tools open slowly, one after another.
+
+**The special thing: you get a Twin.** From level 7, press Space, and a ghost of you does your last 5 seconds again: the same steps, attacks and abilities. Press Space again, and you change places with it. It explodes where you stood. So you can attack from two sides, trick an enemy, or save yourself.
 
 **[Play it here](https://temasarkisov.github.io/twin-beacons/)**
 
@@ -10,7 +12,7 @@ A battle-arena game (MOBA) that you play in the browser. The place is the **Midn
 
 Download the project and open `index.html` in a browser. There is nothing to install or build.
 
-You need a keyboard and a mouse or trackpad. The page loads its fonts from Google Fonts. Without internet, the game still works with your system fonts.
+You need a keyboard and a mouse or trackpad. You can also play with two joysticks on the screen. The page loads its fonts from Google Fonts. Without internet, the game still works with your system fonts.
 
 If the game runs slowly, open **Settings** and choose a lower graphics quality. "Auto" does this for you.
 
@@ -39,20 +41,22 @@ The free [PeerJS](https://peerjs.com) server helps the browsers find each other,
 
 ## Controls
 
-There are two ways to play. Choose one with the **Controls** button in the menu.
+You walk with one hand and aim with the other. There are two ways to play. Choose one with the **Controls** button in the menu.
 
-| Mouse | W A S D | Action |
+| W A S D and mouse | Joysticks on the screen | Action |
 |---|---|---|
-| Click | W A S D | Walk |
-| Click an enemy | Hold click | Attack. With W A S D you can attack while you walk |
-| Q W E R | Q E F R | Abilities. Hold the key to aim, release it to use |
-| **Space** | **Space** | **Your Twin. Press again to change places** |
-| D | Shift | Your relic |
-| F | C | Flask: heal yourself (2 drinks, it refills at home) |
-| A, then click | | Walk and attack everything on the way |
-| S | | Stop |
+| W A S D | Drag on the left side | Walk |
+| Hold the left mouse button, let go | Drag on the right side, let go | Aim, then attack |
+| Right mouse button | Move the stick back to the middle | Do not attack |
+| Click a ghoul or a building | Tap the right side | This attack cannot miss, if the target is near enough |
+| Hold Q E F R, let go | Drag the button of the ability, let go | Aim, then use an ability |
+| Space | Tap its button | Your Twin. Press again to change places |
+| Hold Shift, let go | Drag its button, let go | Your relic |
+| C | Tap its button | Flask: heal yourself (2 drinks, it refills at home) |
 
-These keys are the same for both:
+**Attacks on heroes fly straight.** They do not follow anybody. Aim at the place where the hero will be. Walls stop your shots, and other enemies on the way can take the hit.
+
+These keys always work:
 
 | Key | Action |
 |---|---|
@@ -78,17 +82,37 @@ These keys are the same for both:
 
 Before a match you also choose one of five relics (for example a short jump or a shield) and an outfit.
 
+## What opens at which level
+
+| Level | New |
+|---|---|
+| 1 | Walk and attack |
+| 2 | First ability |
+| 3 | Shop |
+| 4 | Flask |
+| 5 | Second ability |
+| 6 | The talent of your hero, and Swing |
+| 7 | Your Twin |
+| 8 | Third ability |
+| 9 | First pact |
+| 10 | Big ability |
+| 11 | Relic |
+
+The screen shows only what is open, and the next button that comes.
+
 ## What happens in a match
 
-- **Ghouls** walk down the road for both teams. The last hit on a ghoul gives you dollars.
+- **Three roads** run side by side, with a tower of each team on every road. Break one road tower, and you can attack the last tower and then the Beacon.
+- **Short cuts.** Between the houses you can change the road in a few seconds. Heroes run faster there when they are not fighting.
+- **Ghouls** walk down every road for both teams. The last hit on a ghoul gives you dollars. At the start this is worth much more than fights with heroes.
 - **Your Twin** is ready again after about 26 seconds. Last hits, kills and Swing make it faster. The small film strip above the keys shows what the Twin will do.
-- **Pacts.** At levels 3, 7, 11 and 15 you choose one of three pacts. There are 23, for example attacks that jump to a second enemy, a line of cold fire behind you, or two Twins. The game almost stops while you choose.
+- **Pacts.** At levels 9, 12, 15 and 18 you choose one of three pacts. There are 23, for example attacks that jump to a second enemy, a line of cold fire behind you, or two Twins. The game almost stops while you choose.
 - **Swing** is your combo meter. Last hits, hits on heroes and close calls fill it. It has four steps: Warm, Hot, On fire and Possessed. Each step gives 10% more dollars from ghouls, and the city lights and the music get stronger.
-- **The Night Express** is a ghost train that crosses the middle of the road. It comes at 1:15 and then about every minute. The bells ring before it. It destroys ghouls and hurts heroes, so stay off the track, or stun an enemy on it.
-- **Gargoyles and Golems** stand in ritual circles beside the road. Destroy them for dollars. Golems also make you stronger for 75 seconds.
-- **Power-ups** appear on the canal: speed, damage, healing or a shield.
-- **The Warden** wakes up at 3:30. Defeat this big beast of bone and iron, and it walks down the road and breaks towers for your team. A new one wakes up 3:30 after the last one falls.
-- **Blackout.** At 5:30, and then every 3:30, all towers fall asleep for 14 seconds. This is a good time to attack.
+- **The Night Express** is a ghost train that crosses the middle of all three roads. It comes at 4:30 and then about every minute. The bells ring before it. It destroys ghouls and hurts heroes, so stay off the track, or stun an enemy on it.
+- **Gargoyles and Golems** stand in ritual circles between the houses from 2:00. Destroy them for dollars. Golems also make you stronger for 75 seconds.
+- **Power-ups** appear on the canal from 3:00: speed, damage, healing or a shield.
+- **The Warden** wakes up at 7:00. Defeat this big beast of bone and iron, and it walks down a road and breaks towers for your team. A new one wakes up 3:30 after the last one falls.
+- **Blackout.** At 9:00, and then every 3:30, all towers fall asleep for 14 seconds. This is a good time to attack.
 
 ## Items
 
@@ -100,9 +124,9 @@ Before a match you also choose one of five relics (for example a short jump or a
 ## Match types and enemy skill
 
 - **1v1.** You against one enemy hero.
-- **3v3.** You and two computer teammates against three enemy heroes. A kill gives 220 dollars, and helping with a kill gives 110.
-- **5v5.** You and four computer teammates against five enemy heroes. Big team fights on one road, about 8 minutes. The buildings and the Warden are much stronger than in 3v3.
-- **Rush.** A fast 3v3, about 6 minutes. You start at level 3, abilities are ready much sooner, and you get twice as many mods.
+- **3v3.** You and two computer teammates against three enemy heroes. A kill gives 85 dollars at level 1 and 15 more for each level of the enemy. Helping gives half of that. A match takes about 13 minutes.
+- **5v5.** You and four computer teammates against five enemy heroes. Big team fights on three roads, about 11 minutes. The buildings and the Warden are much stronger than in 3v3.
+- **Rush.** A fast 3v3, about 8 minutes. You reach new levels twice as fast, abilities are ready much sooner, and you get more pacts.
 - **Night Shift.** You alone, or a team of three, against wave after wave of monsters. How long can your Beacon stand? A team meets twice as many monsters, and they are stronger. The game saves your best wave, alone and with friends.
 - Enemy skill: Easy, Normal, Hard or Nightmare. New to this kind of game? Start on Easy.
 
@@ -110,6 +134,8 @@ After each match you get a grade and reputation points. Reputation opens new out
 
 ## Tips
 
+- Stay with your ghouls at the start. Make last hits, and do not run after heroes.
+- Heroes who run in a straight line are easy to hit. Change your direction often.
 - A pale yellow health bar means one attack from you will finish this ghoul.
 - Use your abilities first, then press Space. The Twin uses them all again.
 - Low on health? Send your Twin away first, then change places with it.
@@ -134,7 +160,7 @@ Plain JavaScript and no build step. The only library is [PeerJS](https://github.
 | `js/units.js` | Heroes, ghouls, towers, effects, health bars |
 | `js/juice.js` | Extra effects: the Twin's look, the train, wet streets, roof posters, storm light |
 | `js/portraits.js` | Hero portraits and icons |
-| `js/ui.js` | Menu, shop, score table, keyboard and mouse |
+| `js/ui.js` | Menu, shop, score table, controls: keyboard, mouse and joysticks |
 | `js/relay.js` | The second way to a friend, when a direct connection is blocked |
 | `js/net.js` | Playing with friends: room, connection, sending the match |
 | `js/main.js` | Starting and ending a match, the main loop |

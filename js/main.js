@@ -29,9 +29,8 @@ function startPlay(opts) {
   const go = () => {
     if (!ui.intro) return;
     ui.intro = false; el.versus.classList.add('out'); later(0.4, () => { el.versus.hidden = true; }); canvas.focus();
-    announce('Get ready', `Press P to spend your ${num(state.player.gold)} dollars`, '');
+    announce('Get ready', state.night ? 'Stop the monsters on the road' : 'Take a road and make last hits on ghouls', '');
     if (state.night) later(4.5, () => toast('Monsters come down the road. Do not let them reach your Beacon.'));
-    else if (ui.coach < 0) later(4.5, () => toast('Press Space, and your Twin repeats your last 5 seconds.'));
   };
   el.versus.onclick = go; later(reducedMotion ? 1.4 : 2.6, go);
   canvas.focus();
@@ -146,7 +145,7 @@ function frame(now) {
   if ((net.on || !ui.paused) && !ui.intro) {      // a match with friends does not stop when you open the menu
     if (play) {
       watchOffer();
-      if (!ui.offer || net.on) { handleSteer(now); if (settings.control !== 'keys') handleHeldMouse(now); useQueued(); }
+      if (!ui.offer || net.on) { handleSteer(now); useQueued(); }
     }
     // a short slow motion when you defeat a hero, or a hero defeats you
     let speed = 1;
@@ -157,8 +156,9 @@ function frame(now) {
     if (finale) updateFinale(dt);
   }
   if (play && mouse.seen && !state.over && !ui.paused) {
-    const w = mouseWorld(); ui.hover = enemyAt(w.x, w.y);
-    set('cursor', ui.amove || ui.hover ? 'attack' : 'move', v => { canvas.dataset.cursor = v; });
+    // the mark shows which ghoul or building gets the shot for sure. Heroes never get it: you must aim
+    const w = mouseWorld(), t = sticksOn() ? null : enemyAt(w.x, w.y), p = state.player; ui.hover = t && canLock(t) && !t.invulnerable && p.alive && canHit(p, t) ? t : null;
+    set('cursor', t ? 'attack' : 'move', v => { canvas.dataset.cursor = v; });
   } else ui.hover = null;
   updateJuice(dt); updateCamera(dt); render(dt); updateNews(now); updateMood(now);
   if (play && !el.hud.hidden) { drawMinimap(); updateHud(); }
@@ -175,4 +175,4 @@ requestAnimationFrame(frame);
 joinFromLink();
 
 // Small hook for testing in the browser console.
-window.twinBeacons = { net, state, ui, cam, view, update, render, newMatch, startPlay, toMenu, showEnd, applyQuality, pace, post, settings, career, sel, HEROES, DIFFS, MODES, MODS, ITEMS, order, addMod, addFlow, chooseMod, setControl, storm, cityHeat: () => cityHeat, SFX };
+window.twinBeacons = { net, state, ui, cam, view, update, render, newMatch, startPlay, toMenu, showEnd, applyQuality, pace, post, settings, career, sel, HEROES, DIFFS, MODES, MODS, ITEMS, order, addMod, addFlow, chooseMod, setControl, stick, aimPoint, storm, cityHeat: () => cityHeat, SFX };

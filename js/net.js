@@ -10,7 +10,7 @@
    host to guest:  room, start, snap, stop, old, full, beat, bye
    guest to host:  hello, pick, order, again, beat, bye
    ===================================================================== */
-const NET_VERSION = 7;                // change it when the messages change, so different versions do not play together
+const NET_VERSION = 8;                // change it when the messages change, so different versions do not play together
 const SNAP_EVERY = 1 / 30;            // seconds between two pictures of the match
 const LOST_AFTER = 12000;             // ms without any message: the other side is gone
 const RELAY_AT = 2500, DIRECT_FIRST = 5000;      // ms: when a guest prepares the second way, and when they start to use it
@@ -276,7 +276,7 @@ function dropGuest(conn) {
   conn.close();
   if (net.on && !state.over && h) {   // a bot plays this hero now
     const name = g.nick || 'Your friend';
-    h.guest = null; h.left = true; h.ai = makeAi(state.mateCfg, h.slot); h.flow = newFlow(); h.steer = null; h.fire = false; h.offer = null;
+    h.guest = null; h.left = true; h.ai = makeAi(state.mateCfg, h.slot); h.flow = newFlow(); h.steer = null; h.wish = null; h.offer = null;
     while (h.modPicks > 0) { h.modPicks--; addMod(h, rollMods(h, 1)[0]); }
     tellAll(() => { setNick(h.slot, ''); toast(`${name} left. A bot plays ${h.def.name} now.`); });
   }
@@ -609,7 +609,7 @@ function guestStep(dt) {
   layTrails();
   for (const s of state.projectiles) if (s.type === 'line') { s.x += s.dx * s.speed * dt; s.y += s.dy * s.speed * dt; s.traveled += s.speed * dt; }
   for (const a of state.aoes) { a.t += dt; if (a.src && a.src.alive) { a.x = a.src.x; a.y = a.src.y; } }
-  if (state.lasers.some(l => l.src === p.id) && performance.now() - sight.aimAt > 60) { sight.aimAt = performance.now(); const m = mouseWorld(); sendOrder('aim', [m.x, m.y]); }
+  if (state.lasers.some(l => l.src === p.id) && performance.now() - sight.aimAt > 60) { sight.aimAt = performance.now(); const m = laserAim(); sendOrder('aim', [m.x, m.y]); }
 }
 
 // The match with friends moves one step. Called from the main loop, or from the timer in a hidden tab.

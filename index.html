@@ -14,7 +14,7 @@
 </head>
 <body>
 
-<canvas id="game" tabindex="0" aria-label="Battlefield. Use the mouse to move and attack."></canvas>
+<canvas id="game" tabindex="0" aria-label="Battlefield. Walk with W A S D. Aim with the mouse and click to attack."></canvas>
 <canvas id="fx" aria-hidden="true"></canvas>
 
 <div id="hud" hidden>
@@ -60,6 +60,8 @@
     <div class="abilities" id="abilities"></div>
     <div class="items" id="items"></div>
   </div>
+
+  <div id="sticks" hidden aria-hidden="true"><div class="stick" id="stickMove"><i></i></div><div class="stick attack" id="stickAttack"><i></i></div></div>
 
   <div id="tooltip" hidden></div>
 

@@ -17,15 +17,16 @@ function recordTape(h) {
 function noteEvent(h, kind, data) {
   if (!h.tape) return;
   h.tape.e.push(Object.assign({ t: state.time, kind }, data));
-  if (h.guest) forPlayer(h, () => tapeMark(kind, data.i || 0, !!data.tgt && data.tgt.kind === 'hero'));
+  if (h.guest) forPlayer(h, () => tapeMark(kind, data.i || 0, kind === 'attack' && !data.tgt));
 }
 // The tape of a friend is at the host. The friend's computer gets only these small notes, to draw the tape on the screen.
-function tapeMark(kind, i, hero) {
+// aimed: a free shot, not one at a ghoul.
+function tapeMark(kind, i, aimed) {
   const p = state.player;
   if (net.role !== 'guest' || !p) return;
   if (kind === 'swap') { p.swaps++; return; }
   if (kind === 'cast') p.casts++;
-  p.tape.e.push({ t: state.time, kind, i, tgt: { kind: hero ? 'hero' : 'creep' } });
+  p.tape.e.push({ t: state.time, kind, i, tgt: aimed ? null : {} });
 }
 // For an ability the tape also remembers which enemy hero was the target, so the Twin can aim at the same one.
 function noteCast(h, i, ax, ay) {
@@ -41,7 +42,7 @@ function twinProblem(h) {
 }
 // First press: the Twin comes out. Second press: change places with it.
 function useTwin(h) {
-  if (!h.alive || h.gone || stunned(h)) return false;
+  if (!h.alive || h.gone || stunned(h) || closed(h, 'twin', 'Your Twin')) return false;
   const live = liveTwin(h);
   if (live) return swapTwin(h, live);
   const problem = twinProblem(h);
@@ -89,8 +90,9 @@ function updateTwin(u, dt) {
 function twinPlay(u, e) {
   if (e.kind === 'attack') {
     let t = e.tgt;
-    if (!t.alive || t.invulnerable || !sees(u.team, t) || !inRange(u, t, 90)) t = nearestEnemy(u, u.range + 60);
-    if (t) { u.atkTimer = 0; tryAttack(u, t); }
+    u.atkTimer = 0;
+    if (t && (!t.alive || t.invulnerable || !sees(u.team, t) || !canHit(u, t))) t = nearestEnemy(u, u.range, false, true);
+    if (t) tryAttack(u, t); else heroAttack(u, e.a, null);          // an aimed shot flies in the same direction again
     return;
   }
   if (e.kind === 'gadget') { if (u.gadget !== 'blink') GADGETS[u.gadget].cast(u, e.ax, e.ay); return; }
@@ -143,7 +145,7 @@ function dodgeCheck(h) {
   if (!isPerson(h) || !h.alive || state.time - f.closeAt < 1.2) return;
   const near = state.aoes.some(a => a.team !== h.team && a.delay - a.t < 0.5 && Math.hypot(h.x - a.x, h.y - a.y) < a.r + h.r * 0.6)
     || state.projectiles.some(p => {
-      if (p.type !== 'line' || p.team === h.team || p.hit.has(h.id)) return false;
+      if (p.type !== 'line' || p.basic || p.team === h.team || p.hit.has(h.id)) return false;
       const dx = h.x - p.x, dy = h.y - p.y, along = dx * p.dx + dy * p.dy;
       return along > 0 && along < Math.min(p.speed * 0.42, p.range - p.traveled + 40) && Math.abs(dx * p.dy - dy * p.dx) < p.radius + h.r + 12;
     })
@@ -163,7 +165,7 @@ function aiTwin(h, foe, dFoe, close) {
     if (h.hp < h.maxHp * 0.42 && d < 520 && dist(live, close) > d + 160 && !enemyTowerThreat(h, live, 30) && Math.random() < cfg.cast * 0.45) useTwin(h);
     return;
   }
-  if (h.twinCd > 0 || !foe || dFoe > h.range + 330 || Math.random() > cfg.cast * 0.5) return;
-  const worth = h.tape.e.reduce((n, e) => n + (e.kind === 'cast' ? 2 : e.kind === 'gadget' ? 1 : e.tgt.kind === 'hero' ? 1 : 0.5), 0);
+  if (h.level < UNLOCK.twin || h.twinCd > 0 || !foe || dFoe > h.range + 330 || Math.random() > cfg.cast * 0.5) return;
+  const worth = h.tape.e.reduce((n, e) => n + (e.kind === 'cast' ? 2 : e.kind === 'gadget' ? 1 : e.tgt ? 0.5 : 1), 0);
   if (worth >= (h.ai.fighting || h.ai.retreat ? 4 : 7)) useTwin(h);
 }

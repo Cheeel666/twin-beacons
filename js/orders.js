@@ -23,18 +23,21 @@ function forPlayer(h, fn) {
 }
 
 function clearOrders(h) {
-  h.attackTarget = null; h.autoTarget = false; h.moveTarget = null; h.amove = null; h.hold = false; h.steer = null; h.fire = false;
+  h.attackTarget = null; h.autoTarget = false; h.moveTarget = null; h.amove = null; h.steer = null; h.wish = null;
   if (h.recall) cancelRecall(h);
 }
 const ORDERS = {
-  go(h, x, y) { clearOrders(h); h.moveTarget = groundPoint({ x, y }); },
-  sweep(h, x, y) { clearOrders(h); h.amove = groundPoint({ x, y }); },           // walk and attack everything on the way
-  attack(h, id) {
-    const t = state.units.find(u => u.id === id);
-    if (!t || !t.alive || t.team === h.team || t.invulnerable || !sees(h.team, t)) return;
-    clearOrders(h); h.attackTarget = t;
+  // The left stick. x, y: the direction, from 0 (stand still) to 1 (full speed).
+  steer(h, x, y) {
+    const len = Math.hypot(x, y), k = len > 1 ? 1 / len : 1;
+    h.steer = len > 0.05 ? { x: x * k, y: y * k } : null;
+    if (h.steer && h.recall) cancelRecall(h);
   },
-  stop(h) { clearOrders(h); h.hold = true; },
+  // The attack stick was released. x, y: the direction of the shot. id: a ghoul, a monster or a building, or 0 for a free shot.
+  fire(h, x, y, id) {
+    h.wish = { a: Math.atan2(y, x), id, at: state.time };
+    if (h.recall) cancelRecall(h);
+  },
   home(h) {
     if (h.recall) return;
     startRecall(h);
@@ -46,14 +49,6 @@ const ORDERS = {
   twin(h) { useTwin(h); },
   mod(h, id) {
     if (pickMod(h, id)) forPlayer(h, () => { sfx('mod'); toast(`${MODS[id].name}: ${MODS[id].text}`, 'good'); shockwave(h.x, h.y, 0.5); });
-  },
-  // Walking with W A S D. x, y: the direction. fire: 1 while the mouse button is down. px, py: the pointer.
-  steer(h, x, y, fire, px, py) {
-    const len = Math.hypot(x, y);
-    h.steer = len > 0.01 ? { x: x / len, y: y / len } : null; h.fire = !!fire; h.pointer = { x: px, y: py };
-    if ((h.steer || h.fire) && h.recall) cancelRecall(h);
-    // standing still: walk to the enemy near the pointer and attack it
-    if (h.fire && !h.steer) { const t = fireTarget(h, 260); if (t) { h.attackTarget = t; h.autoTarget = false; } }
   },
   aim(h, x, y) { h.pointer = { x, y }; },                                        // for the laser, which follows the pointer
   cheat(h) { cheatCode(h); },                                                    // a secret of one hero

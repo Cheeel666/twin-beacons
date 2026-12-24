@@ -2,7 +2,8 @@
 /* =====================================================================
    Sound and music. Everything is made by a small synth in the browser, there are no sound files.
    ===================================================================== */
-const settings = Object.assign({ quality: 'auto', music: 0.5, sfx: 0.8, shake: true, flashes: true, instant: false, voice: true, control: 'mouse' }, store.get('settings', {}));
+const settings = Object.assign({ quality: 'auto', music: 0.5, sfx: 0.8, shake: true, flashes: true, instant: false, voice: true, control: 'keys' }, store.get('settings', {}));
+if (settings.control !== 'sticks') settings.control = 'keys';          // older versions had "click to walk"
 const audio = { ctx: null, last: {}, kicks: [], muted: store.get('muted', false) === true };
 
 function initAudio() {
@@ -79,6 +80,7 @@ const SFX = {
   bow: () => { tone(1300, 0.1, 'sawtooth', 0.1, 260, 0, { lp: 3800 }); hiss(0.07, 0.14, 5200, 1800); },
   pew: () => { tone(980, 0.1, 'sine', 0.07, 430); hiss(0.05, 0.05, 2600, 1200); },
   hit: () => { hiss(0.08, 0.32, 900, 300, 0, { type: 'lowpass' }); tone(180, 0.09, 'square', 0.2, 60, 0, { lp: 900 }); },
+  swing: () => hiss(0.12, 0.12, 900, 2600, 0, { q: 1.5 }),
   slice: () => { hiss(0.13, 0.26, 2600, 7600, 0, { q: 2.5 }); tone(2400, 0.08, 'triangle', 0.05, 900); },
   crit: () => { hiss(0.14, 0.4, 3000, 600); tone(320, 0.16, 'square', 0.24, 60, 0, { lp: 1600 }); tone(1900, 0.09, 'triangle', 0.12, 700); },
   rail: () => { hiss(0.3, 0.42, 3400, 260, 0, { type: 'lowpass', wet: 0.5 }); tone(160, 0.2, 'sine', 0.5, 45); tone(1900, 0.2, 'triangle', 0.09, 700, 0, { wet: 0.5 }); },
