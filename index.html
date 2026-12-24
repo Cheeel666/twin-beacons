@@ -9,7 +9,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070913'/%3E%3Cpath d='M9 4h5v24H9z' fill='%231fe5ff'/%3E%3Cpath d='M18 4h5v24h-5z' fill='%23ff2e7e'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Tektur:wght@500;700;800;900&display=swap" rel="stylesheet">
+<!-- The game does not wait for the fonts: some networks block them. -->
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Tektur:wght@500;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -113,6 +114,7 @@
         <p class="small" id="lobbyNote" role="status"></p>
         <ol class="seats" id="seats"></ol>
         <div class="invite"><input id="nickInput" type="text" maxlength="12" autocomplete="off" placeholder="Your name" aria-label="Your name"><button id="leaveRoomBtn" class="btn" type="button">Leave room</button></div>
+        <button id="reportBtn" class="linkBtn" type="button" hidden>Copy connection report</button>
       </div>
       <h2>Enemy skill</h2><div class="pills" id="diffPick" role="radiogroup" aria-label="Enemy skill"></div><p class="small" id="diffNote"></p>
       <h2>Gadget <kbd id="gadgetKey">D</kbd></h2><div class="pills icons" id="gadgetPick" role="radiogroup" aria-label="Gadget"></div><p class="small" id="gadgetNote"></p>
@@ -156,8 +158,8 @@
 <script src="js/juice.js"></script>
 <script src="js/portraits.js"></script>
 <script src="js/ui.js"></script>
-<script src="js/relay.js"></script>
-<script src="js/net.js"></script>
+<script src="js/relay.js?v=8"></script>
+<script src="js/net.js?v=8"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

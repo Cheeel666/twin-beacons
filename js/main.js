@@ -170,7 +170,7 @@ applyQuality();
 startDemo();
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !net.on && state.mode === 'play' && !state.over && !ui.intro && !ui.paused) setPaused(true); });
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k in signSprites) delete signSprites[k]; });
+if (document.fonts) document.fonts.addEventListener('loadingdone', () => { for (const k in signSprites) delete signSprites[k]; });          // the fonts can come late: draw the signs again
 requestAnimationFrame(frame);
 joinFromLink();
 

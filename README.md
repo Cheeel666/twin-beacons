@@ -19,7 +19,7 @@ If the game runs slowly, open **Settings** and choose a lower graphics quality. 
 You and your friends play in one team against computer heroes. In **5v5** up to four friends can join you, in the other modes up to two.
 
 1. Click **Play with friends** in the menu. You are the host now.
-2. Click **Copy invite link** and send the link to your friends. The link needs a few seconds to appear. During a match you can find it in the menu (Esc). They open it and choose a hero.
+2. Click **Copy invite link** and send the link to your friends. During a match you can find it in the menu (Esc). They open it and choose a hero.
 3. Click **Start battle**. A bot plays every free place.
 
 Good to know:
@@ -32,10 +32,12 @@ Good to know:
 - The menu does not pause a match with friends. There is also no slow motion, and the match goes on while you choose a mod. The cards are small then, so you can still play.
 - Send a link from the online version of the game. A link from your own computer works only there.
 - The browsers connect directly to each other, so players can technically see each other's internet (IP) address. Play with people you know.
-- Some networks (offices, schools, some mobile networks and VPNs) block direct connections. Then the game takes a second way: the messages go through a free public message server. The game answers a little later then, but it works. The menu tells you when this happens.
-- Your button says **Connecting…** until your friend can see you. After that it says **Waiting for the host**. The host sees a note when somebody opens the link, also when the connection does not work.
+- Some networks (offices, schools, some mobile networks and VPNs) block direct connections. Then the match goes over a free public message server, a little slower. The game uses all ways at the same time and changes the way by itself, also in the middle of a match. The menu tells you which way you have.
+- If the connection breaks or somebody refreshes the page, the game comes back by itself. The host clicks **Play with friends** again after a refresh. The invite link stays the same until the host leaves the room or closes the tab.
+- It does not work? Both of you: click **Copy connection report** in the menu. It shows which way works and which does not. There are no internet addresses in it.
+- Your button says **Connecting…** until your friend can see you. After that it says **Waiting for the host**.
 
-The free [PeerJS](https://peerjs.com) server helps the browsers find each other, and Google and Cloudflare servers tell them their own internet address. The match itself does not go through these servers. The second way uses the public servers of [HiveMQ](https://www.hivemq.com/mqtt/public-mqtt-broker/) and [shiftr.io](https://www.shiftr.io/try). Everybody can listen there, so these messages are encrypted with a key that comes from the invite link.
+Google, Cloudflare and Nextcloud servers tell the browsers their own internet address. The browsers find each other over the public message servers of [HiveMQ](https://www.hivemq.com/mqtt/public-mqtt-broker/), [shiftr.io](https://www.shiftr.io/try) and [EMQX](https://www.emqx.com/en/mqtt/public-mqtt5-broker). Everybody can listen there, so these messages are encrypted with a key that comes from the invite link.
 
 ## Controls
 
@@ -118,7 +120,7 @@ After each match you get a grade and reputation points. Reputation opens new pai
 
 ## How the code is organized
 
-Plain JavaScript and no build step. The only library is [PeerJS](https://github.com/peers/peerjs) (MIT license), and it loads only when you play with friends. The files load in this order:
+Plain JavaScript, no build step and no libraries. The files load in this order:
 
 | File | What is inside |
 |---|---|
@@ -135,7 +137,7 @@ Plain JavaScript and no build step. The only library is [PeerJS](https://github.
 | `js/juice.js` | Extra effects: the Twin's look, the train, wet streets, roof screens, storm light |
 | `js/portraits.js` | Hero portraits and icons |
 | `js/ui.js` | Menu, shop, score table, keyboard and mouse |
-| `js/relay.js` | The second way to a friend, when a direct connection is blocked |
+| `js/relay.js` | The connection to a friend: direct and over message servers, lost messages, changing the way |
 | `js/net.js` | Playing with friends: room, connection, sending the match |
 | `js/main.js` | Starting and ending a match, the main loop |
 | `css/style.css` | The look of the menus and panels |
