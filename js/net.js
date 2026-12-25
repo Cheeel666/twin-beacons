@@ -9,7 +9,7 @@
    host to guest:  room, start, snap, stop, old, full, moved, beat, bye
    guest to host:  hello, pick, order, beat, bye
    ===================================================================== */
-const NET_VERSION = 10;                // change it when the messages change, so different versions do not play together
+const NET_VERSION = 11;                // change it when the messages change, so different versions do not play together
 const SNAP_EVERY = 1 / 30;            // seconds between two pictures of the match
 const LOST_AFTER = 12000;             // ms without any message: the other side is gone
 const SLOW_JOIN = 12000;             // ms: when a guest gets advice, because the friend does not answer
@@ -185,7 +185,7 @@ function dropGuest(conn) {
   conn.close();
   if (net.on && !state.over && h) {   // a bot plays this hero now
     const name = g.nick || 'Your friend';
-    h.guest = null; h.left = true; h.ai = makeAi(state.mateCfg, h.slot); h.flow = newFlow(); h.steer = null; h.wish = null; h.offer = null;
+    h.guest = null; h.left = true; h.ai = makeAi(state.mateCfg, h.slot); h.flow = newFlow(); h.steer = null; h.wish = null; h.clicks = h.hold = false; h.offer = null;
     while (h.modPicks > 0) { h.modPicks--; addMod(h, rollMods(h, 1)[0]); }
     tellAll(() => { setNick(h.slot, ''); toast(`${name} left. A bot plays ${h.def.name} now.`); });
   }
@@ -285,9 +285,11 @@ function unitRow(u) {
 }
 const heroRow = h => [h.level, Math.round(h.mana), Math.round(h.maxHp), Math.round(h.maxMana), h.alive ? 0 : at(h.respawn, 10), h.recall ? at(-h.recall.t) : 0, round(h.castAt || -9, 100),
   h.items.join(), h.kills, h.deaths, h.assists, h.lastHits, h.zone ? STEAM.indexOf(h.zone) + 1 : 0, round(h.lastHeroDamageAt, 1), h.mods.join()];
+// What a hero does after a click: 1 walk, 2 walk and attack, 3 attack one enemy, 0 nothing.
+const goalOf = h => (h.amove ? 2 : h.attackTarget && !h.autoTarget ? 3 : h.moveTarget ? 1 : 0);
 const ready = t => (t > 0 ? at(t) : 0);
 const ownRow = h => [Math.floor(h.gold), Math.round(h.xp), h.cds.map(ready), ready(h.gadgetCd), h.stims, ready(h.stimCd), h.attackTarget ? h.attackTarget.id : 0, h.autoTarget ? 1 : 0,
-  h.twinCd > 0 ? Math.ceil((state.time + h.twinCd) * 4) * 5 : 0, Math.round(h.flow.v), h.flow.rank, h.flow.chain, at(h.flow.chainAt - state.time), h.modPicks, h.offer ? h.offer.join() : '', Math.round(moveSpeed(h))];
+  h.twinCd > 0 ? Math.ceil((state.time + h.twinCd) * 4) * 5 : 0, Math.round(h.flow.v), h.flow.rank, h.flow.chain, at(h.flow.chainAt - state.time), h.modPicks, h.offer ? h.offer.join() : '', Math.round(moveSpeed(h)), goalOf(h)];
 const worldRow = () => [round(state.bossAt), round(state.blackout.at), round(state.blackout.until), state.powers.map(s => (s.once ? [s.type || 0, Math.round(s.x), Math.round(s.y)] : s.type || 0)), state.camps.map(c => (c.units.some(u => u.alive) ? 1 : 0)),
   [round(state.train.at, 100), state.train.dir, state.train.on ? 1 : 0, state.train.warned ? 1 : 0], nightRow(state.night)];
 const nightRow = n => (n ? [n.wave, n.on ? 1 : 0, n.on ? 0 : at(n.next), n.left, n.kills] : 0);
@@ -393,7 +395,7 @@ function startAsGuest(m) {
   startPlay({ type: known(MODES, m.type, 'team'), diff: known(DIFFS, m.diff, 'normal'), teams, crew, me: m.me });
   for (const h of state.heroes) { h.mods = []; h.modPicks = 0; h.offer = null; recomputeStats(h); }          // the host knows the real ones
   Object.assign(sight, { units: new Map(), shots: new Map(), queue: [], t: m.t, snap: null, lastT: m.t, base: null, late: 0.03, ways: [] });
-  state.time = m.t; ahead.on = false; ahead.hostX = ahead.got = null;
+  state.time = m.t; ahead.on = false; ahead.hostX = ahead.got = null; ahead.goal = null; ahead.code = 0;
   [...state.heroes, ...structuresOf(DAWN), ...structuresOf(DUSK)].forEach((u, i) => { u.id = m.ids[i]; u.sx = u.x; u.sy = u.y; u.sf = u.facing; sight.units.set(u.id, u); });
 }
 
@@ -491,9 +493,12 @@ function takeSnap(s, quiet) {
 // The guest's own hero does not wait for the host: it starts to walk at once.
 // We remember where it was (past). When a picture comes from the host, we compare it with the place where our hero was
 // at the same time after the same order. The difference (ex, ey) goes away in small steps, so the hero does not jump.
-const ahead = { on: false, x: 0, y: 0, realX: 0, realY: 0, hostX: null, hostY: null, ex: 0, ey: 0, cx: 0, cy: 0, speed: 0, steer: null, past: [], no: 0, sent: [], got: null };          // no, sent: the number of the last order, and when we sent the orders. got: the last one that the host has
-function startAhead(p) { Object.assign(ahead, { on: true, x: p.x, y: p.y, realX: p.x, realY: p.y, ex: 0, ey: 0, cx: 0, cy: 0, speed: p.speed, steer: null, past: [] }); }
+const ahead = { on: false, x: 0, y: 0, realX: 0, realY: 0, hostX: null, hostY: null, ex: 0, ey: 0, cx: 0, cy: 0, speed: 0, steer: null, goal: null, code: 0, past: [], no: 0, sent: [], got: null };          // no, sent: the number of the last order, and when we sent the orders. got: the last one that the host has. goal: the last click, code: what our hero does at the host (see goalOf)
+function startAhead(p) { Object.assign(ahead, { on: true, x: p.x, y: p.y, realX: p.x, realY: p.y, ex: 0, ey: 0, cx: 0, cy: 0, speed: p.speed, steer: null, goal: null, past: [] }); }
 function plan(kind, [x, y]) {
+  const code = { go: 1, sweep: 2, attack: 3 }[kind];
+  if (code) { ahead.steer = null; ahead.goal = code === 3 ? { code, id: x } : { code, x, y }; return; }
+  if (kind === 'steer' || kind === 'stop' || kind === 'home') ahead.goal = null;
   if (kind !== 'steer') return;
   const len = Math.hypot(x, y), k = len > 1 ? 1 / len : 1; ahead.steer = len > 0.05 ? { x: x * k, y: y * k } : null;          // the same rule as in ORDERS.steer
 }
@@ -501,6 +506,8 @@ function compare(m) {
   const row = state.player && (m.u || []).find(r => r[0] === state.player.id);
   if (row) { ahead.hostX = row[1]; ahead.hostY = row[2]; }          // also during the intro: a hero who stands still is sent only once
   if (m.o) ahead.got = m.o;
+  if (m.me) ahead.code = m.me[16];
+  if (ahead.goal && ahead.got && ahead.got[0] === ahead.no && ahead.code !== ahead.goal.code) ahead.goal = null;          // the host knows all our orders, and our hero does not do this any more
   if (!ahead.on || ahead.hostX === null) return;
   let was = ahead.past[ahead.past.length - 1];
   if (ahead.got) {
@@ -510,6 +517,12 @@ function compare(m) {
   }
   if (!was) return;
   ahead.ex = ahead.hostX - was.x - (ahead.cx - was.cx); ahead.ey = ahead.hostY - was.y - (ahead.cy - was.cy);
+}
+// The same as in updateHero, but only the walking.
+function walkToGoal(p, dt) {
+  const g = ahead.goal, t = g.code === 3 ? sight.units.get(g.id) : g.code === 2 ? nearestEnemy(p, p.range + 40, true) : null;
+  if (t && t.alive) { if (!canHit(p, t)) walkTo(p, t.x, t.y, dt, p.range + t.r - 4); }
+  else if (g.code === 3 || walkTo(p, g.x, g.y, dt)) ahead.goal = null;
 }
 function walkAhead(p, dt) {
   ahead.realX = p.x; ahead.realY = p.y;
@@ -523,6 +536,10 @@ function walkAhead(p, dt) {
     if (p.swing <= 0) p.facing = Math.atan2(ahead.steer.y, ahead.steer.x);
     p.moving = true; p.walk += step * Math.hypot(ahead.steer.x, ahead.steer.y);
     const free = freeSpot(p.x, p.y, 26); p.x = free.x; p.y = free.y;          // not through walls
+  } else if (ahead.goal && !stunned(p) && !p.dash) {
+    const was = p.facing; walkToGoal(p, dt * ahead.speed / moveSpeed(p));          // walkTo uses moveSpeed, but only the host knows the real speed
+    if (p.swing > 0) p.facing = was;
+    const free = freeSpot(p.x, p.y, 26); p.x = free.x; p.y = free.y;
   }
   ahead.x = p.x; ahead.y = p.y;
   const now = performance.now();
@@ -547,7 +564,7 @@ function guestStep(dt) {
       const u = sight.units.get(id);
       if (!u || !isSoft(u) || u.isNew || Math.hypot(x - u.sx, y - u.sy) > 260) continue;                // a jump: do not slide
       const nx = lerp(u.sx, x, k), ny = lerp(u.sy, y, k), turn = Math.atan2(Math.sin(facing - u.sf), Math.cos(facing - u.sf));
-      if (u.moving && (u !== self || !ahead.steer)) u.walk += Math.hypot(nx - u.x, ny - u.y);
+      if (u.moving && (u !== self || !ahead.steer && !ahead.goal)) u.walk += Math.hypot(nx - u.x, ny - u.y);
       u.x = nx; u.y = ny; u.facing = u.sf + turn * k;
     }
     for (const [id, x, y] of next.s || []) { const p = sight.shots.get(id); if (p) { p.x = lerp(p.sx, x, k); p.y = lerp(p.sy, y, k); } }

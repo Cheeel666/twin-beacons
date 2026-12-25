@@ -671,11 +671,20 @@ function drawOverlays() {
       if (hot) line(px(s.x, 133), py(s.y, 133), p.x, p.y, 'rgba(255,60,80,.55)', 3);
     }
     if (ui.previewRange) { ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 3; ctx.setLineDash([8, 8]); circle(p.x, p.y, ui.previewRange); ctx.stroke(); ctx.setLineDash([]); }
+    if (ui.amove) { ctx.strokeStyle = 'rgba(255,90,110,.6)'; ctx.lineWidth = 2.5; circle(p.x, p.y, p.range + 20); ctx.stroke(); }
     if (ui.aim >= 0) drawAim(p, ui.aim);
+    const t = p.attackTarget;
+    if (t && t.alive && !p.autoTarget) brackets(t, '#ff5a48', 12);
     const f = state.units.filter(u => u.kind === 'hero' && u.hidden && u === p)[0];
     if (f) { ctx.font = `600 16px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#f3eee2'; ctx.fillText('Hidden', p.x, p.y + p.r + 34); }
   }
   if (ui.hover && ui.hover.alive) brackets(ui.hover, 'rgba(255,255,255,.85)', 8);
+  const m = ui.marker;          // the place of the last click
+  if (m) {
+    const k = (performance.now() - m.at) / 420;
+    if (k >= 1) ui.marker = null;
+    else { ctx.globalAlpha = 1 - k; const c = m.attack ? '#ff5a48' : '#e9d9a6'; for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + Math.PI / 4, d = 34 * (1 - k) + 8; ctx.save(); ctx.translate(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d); ctx.rotate(a + Math.PI); shape([9, 0, -7, -8, -7, 8], c); ctx.restore(); } ctx.globalAlpha = 1; }
+  }
 }
 function brackets(u, color, pad) {
   const r = u.r + pad; ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineCap = 'butt';

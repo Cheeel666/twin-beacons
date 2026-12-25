@@ -12,7 +12,7 @@ You start with almost nothing: you can walk and attack. Fight ghouls first. Abil
 
 Download the project and open `index.html` in a browser. There is nothing to install or build.
 
-You need a keyboard and a mouse or trackpad. You can also play with two joysticks on the screen. The game works without internet too. Only playing with friends needs it.
+You need a keyboard and a mouse or trackpad. You can walk with W A S D, with the right mouse button, or with two joysticks on the screen. The game works without internet too. Only playing with friends needs it.
 
 If the game runs slowly, open **Settings** and choose a lower graphics quality. "Auto" does this for you.
 
@@ -53,7 +53,11 @@ Google, Cloudflare and Nextcloud servers tell the browsers their own internet ad
 
 ## Controls
 
-You walk with one hand and aim with the other. There are two ways to play. Choose one with the **Controls** button in the menu.
+There are three ways to play. Choose one with the **Controls** button in the menu, or in **Settings**, also during a match. With friends, everybody can use their own way.
+
+### Aimed controls, like in Brawl Stars
+
+You walk with one hand and aim with the other, with a keyboard and a mouse or with joysticks.
 
 | W A S D and mouse | Joysticks on the screen | Action |
 |---|---|---|
@@ -68,7 +72,22 @@ You walk with one hand and aim with the other. There are two ways to play. Choos
 
 **Attacks on heroes fly straight.** They do not follow anybody. Aim at the place where the hero will be. Walls stop your shots, and other enemies on the way can take the hit.
 
-These keys always work:
+### Right-click controls, like in Dota and LoL
+
+| Mouse and keys | Action |
+|---|---|
+| Right mouse button on the ground | Walk there. Hold it to follow the pointer |
+| Right mouse button on an enemy | Follow this enemy and attack |
+| A, then the left mouse button | Walk there and attack everything on the way |
+| S | Stop, and do not attack |
+| Hold Q W E R, let go | Aim, then use an ability |
+| Space | Your Twin. Press again to change places |
+| Hold D, let go | Your relic |
+| F | Flask |
+
+Here your basic attacks follow the enemy, also a hero. A hero who stands still attacks the closest enemy in reach. On a Mac, Ctrl and click is the right button too.
+
+### Keys for all controls
 
 | Key | Action |
 |---|---|
@@ -172,7 +191,7 @@ Plain JavaScript, no build step and no libraries. The files load in this order:
 | `js/units.js` | Heroes, ghouls, towers, effects, health bars |
 | `js/juice.js` | Extra effects: the Twin's look, the train, wet streets, roof posters, storm light |
 | `js/portraits.js` | Hero portraits and icons |
-| `js/ui.js` | Menu, shop, score table, controls: keyboard, mouse and joysticks |
+| `js/ui.js` | Menu, shop, score table, controls: keyboard, mouse, right click and joysticks |
 | `js/relay.js` | The connection to a friend: direct and over message servers, lost messages, changing the way |
 | `js/net.js` | Playing with friends: room, connection, sending the match |
 | `js/pwa.js` | The game as an app: the Install button |

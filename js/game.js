@@ -19,7 +19,7 @@ function resetState() {
 }
 const cam = { x: MID_X, y: LANE_MID_Y, zoom: 1, punch: 0, kx: 0, ky: 0 };
 const view = { cw: 1, ch: 1, scale: 1, w: 1600, h: 960 };
-const ui = { paused: false, hover: null, aim: -1, previewRange: 0, cine: null };
+const ui = { paused: false, hover: null, marker: null, aim: -1, amove: false, previewRange: 0, cine: null };
 
 const isSoft = u => u.kind !== 'tower' && u.kind !== 'beacon';      // everything except buildings
 const isBlackout = () => state.time < state.blackout.until;
@@ -256,6 +256,9 @@ function walkTo(u, tx, ty, dt, stopDist) {
   if (stepToward(u, (q || p).x, (q || p).y, dt, 0) && !q || Math.hypot(p.x - u.x, p.y - u.y) < 12) n.i++;
   return dist(u, { x: tx, y: ty }) <= (stopDist || 0) + 2;
 }
+
+// The closest place to a click where a hero can stand.
+const groundPoint = w => freeSpot(clamp(w.x, 40, WORLD_W - 40), clamp(w.y, BAND_TOP, BAND_BOTTOM), WALK_PAD);
 
 /* =====================================================================
    Drones, camps, the Warden, power-ups, blackout
@@ -1018,7 +1021,8 @@ function stepToward(u, tx, ty, dt, stopDist) {
 
 /* ---------- basic attacks of heroes ----------
    A shot flies straight and hits the first enemy on its way, so you must aim to hit a hero.
-   lock: only for ghouls, other monsters and buildings. The shot follows this one, so last hits are fair. Never a hero. */
+   lock: the shot follows this one. With aimed controls only ghouls, other monsters and buildings, so last hits are fair.
+   With right-click controls also heroes: the player chooses a target and does not aim. */
 const canLock = t => t.kind !== 'hero' && t.kind !== 'twin';
 const clearShot = (u, t) => !isSoft(t) || !wallBetween(u.x, u.y, t.x, t.y, 2);         // a wall stops basic shots
 const canHit = (u, t) => inRange(u, t) && clearShot(u, t);
@@ -1091,12 +1095,12 @@ function tryAttack(u, tgt) {
   }
 }
 
-// calm: also take neutral machines that nobody attacked yet. lockable: no heroes.
-function nearestEnemy(u, range, calm, lockable) {
+// calm: also take neutral machines that nobody attacked yet. lockable: no heroes. clear: nobody behind a wall.
+function nearestEnemy(u, range, calm, lockable, clear) {
   let best = null, bd = Infinity;
   for (const o of state.units) {
     if (!o.alive || o.team === u.team || o.invulnerable || !sees(u.team, o)) continue;
-    if ((o.team === ROGUE && !calm && !o.angry) || (lockable && (!canLock(o) || !clearShot(u, o)))) continue;
+    if ((o.team === ROGUE && !calm && !o.angry) || (lockable && !canLock(o)) || ((lockable || clear) && !clearShot(u, o))) continue;
     const d = dist(u, o) - o.r;
     if (d <= range && d < bd) { best = o; bd = d; }
   }
@@ -1113,7 +1117,7 @@ function respawnHero(h) {
   const f = homeSpot(h.team, h.slot);
   h.alive = true; h.x = f.x; h.y = f.y; h.px = f.x; h.py = f.y;
   h.hp = h.maxHp; h.mana = h.maxMana; h.buffs.length = 0; h.stims = STIM.charges;
-  h.attackTarget = null; h.moveTarget = null; h.amove = null; h.nav = null; h.wish = null;
+  h.attackTarget = null; h.moveTarget = null; h.amove = null; h.nav = null; h.wish = null; h.hold = false;
   if (h.ai) { h.ai.retreat = false; h.ai.fighting = false; }
   fxPillar(h.x, h.y, TEAM[h.team].main); fxRing(h.x, h.y, 10, 120, 0.6, TEAM[h.team].main, 6);
   forPlayer(h, () => { toast('You are back. Your team needs you.'); sfx('powerup'); });
@@ -1216,24 +1220,26 @@ function updateHero(h, dt) {
     }
   }
 
-  if (!h.ai) { playerStep(h, dt); return; }
+  if (!h.ai && !h.clicks) { playerStep(h, dt); return; }
+  // Bots, and players who play with the right mouse button.
+  const idle = !h.ai && !h.amove;          // a player who did not choose a target: attack only from this place, and stay hidden
   let t = h.attackTarget;
   if (t && (!t.alive || t.invulnerable || !sees(h.team, t))) { t = h.attackTarget = null; h.autoTarget = false; }
-  if (t && h.autoTarget && !inRange(h, t, 160)) { t = h.attackTarget = null; h.autoTarget = false; }
+  if (t && h.autoTarget && (idle ? h.hidden || !canHit(h, t) : !inRange(h, t, 160))) { t = h.attackTarget = null; h.autoTarget = false; }
   if (t) {
-    if (canHit(h, t)) { h.nav = null; tryAttack(h, t); }
+    if (canHit(h, t)) { h.nav = null; if (h.ai) tryAttack(h, t); else heroAttack(h, Math.atan2(t.y - h.y, t.x - h.x), t); }
     else walkTo(h, t.x, t.y, dt, h.range + t.r - 4);
   } else if (h.moveTarget) {
     if (walkTo(h, h.moveTarget.x, h.moveTarget.y, dt)) h.moveTarget = null;
   } else {
     // Nothing to do, or an attack move: attack the closest enemy in reach.
-    const n = nearestEnemy(h, h.range + 40, !!h.amove);
+    const n = !idle ? nearestEnemy(h, h.range + 40, !!h.amove) : h.hold || h.hidden ? null : nearestEnemy(h, h.range, false, false, true);
     if (n) { h.attackTarget = n; h.autoTarget = true; }
     else if (h.amove && walkTo(h, h.amove.x, h.amove.y, dt)) h.amove = null;
   }
 }
 
-// A real player: walk with the stick, and shoot only when the player shoots.
+// A real player with aimed controls: walk with the stick, and shoot only when the player shoots.
 const WISH_TIME = 0.45;        // seconds: a shot that comes a little too early waits for the next moment
 function playerStep(h, dt) {
   h.moveTarget = null; h.amove = null; h.attackTarget = null; h.nav = null;
@@ -1684,6 +1690,6 @@ function newMatch(mode, opts = {}) {
   if (state.player) state.flow = state.player.flow;       // the Flow that is on the screen
   state.units.push(...state.heroes);
   refreshInvulnerable();
-  ui.paused = false; ui.hover = null; ui.previewRange = 0; ui.aim = -1; ui.cine = null; ui.queued = null; ui.offer = null; ui.offerAt = 0; ui.lastMod = null;
+  ui.paused = false; ui.hover = null; ui.marker = null; ui.previewRange = 0; ui.aim = -1; ui.amove = false; ui.cine = null; ui.queued = null; ui.offer = null; ui.offerAt = 0; ui.lastMod = null;
   Object.assign(cam, { punch: 0, kx: 0, ky: 0 });
 }

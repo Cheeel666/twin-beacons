@@ -145,7 +145,7 @@ function frame(now) {
   if ((net.on || !ui.paused) && !ui.intro) {      // a match with friends does not stop when you open the menu
     if (play) {
       watchOffer();
-      if (!ui.offer || net.on) { handleSteer(now); useQueued(); }
+      if (!ui.offer || net.on) { handleSteer(now); handleHeldMouse(now); useQueued(); }
     }
     // a short slow motion when you defeat a hero, or a hero defeats you
     let speed = 1;
@@ -156,9 +156,9 @@ function frame(now) {
     if (finale) updateFinale(dt);
   }
   if (play && mouse.seen && !state.over && !ui.paused) {
-    // the mark shows which ghoul or building gets the shot for sure. Heroes never get it: you must aim
-    const w = mouseWorld(), t = sticksOn() ? null : enemyAt(w.x, w.y), p = state.player; ui.hover = t && canLock(t) && !t.invulnerable && p.alive && canHit(p, t) ? t : null;
-    set('cursor', t ? 'attack' : 'move', v => { canvas.dataset.cursor = v; });
+    // the mark shows which ghoul or building gets the shot for sure. Heroes never get it: you must aim. With right-click controls it is simply the enemy under the pointer
+    const w = mouseWorld(), t = sticksOn() ? null : enemyAt(w.x, w.y), p = state.player; ui.hover = t && !t.invulnerable && p.alive && (clicksOn() || canLock(t) && canHit(p, t)) ? t : null;
+    set('cursor', t || ui.amove ? 'attack' : 'move', v => { canvas.dataset.cursor = v; });
   } else ui.hover = null;
   updateJuice(dt); updateCamera(dt); render(dt); updateNews(now); updateMood(now);
   if (play && !el.hud.hidden) { drawMinimap(); updateHud(); }

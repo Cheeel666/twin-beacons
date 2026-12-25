@@ -23,18 +23,30 @@ function forPlayer(h, fn) {
 }
 
 function clearOrders(h) {
-  h.attackTarget = null; h.autoTarget = false; h.moveTarget = null; h.amove = null; h.steer = null; h.wish = null;
+  h.attackTarget = null; h.autoTarget = false; h.moveTarget = null; h.amove = null; h.hold = false; h.steer = null; h.wish = null;
   if (h.recall) cancelRecall(h);
 }
+// A click order. clicks: this player plays with the right mouse button now, so the hero walks and attacks by itself (see updateHero).
+function clickOrder(h) { clearOrders(h); h.clicks = true; }
 const ORDERS = {
+  go(h, x, y) { clickOrder(h); h.moveTarget = groundPoint({ x, y }); },
+  sweep(h, x, y) { clickOrder(h); h.amove = groundPoint({ x, y }); },            // walk and attack everything on the way
+  attack(h, id) {
+    const t = state.units.find(u => u.id === id);
+    if (!t || !t.alive || t.team === h.team || t.invulnerable || !sees(h.team, t)) return;
+    clickOrder(h); h.attackTarget = t;
+  },
+  stop(h) { clickOrder(h); h.hold = true; },
   // The left stick. x, y: the direction, from 0 (stand still) to 1 (full speed).
   steer(h, x, y) {
     const len = Math.hypot(x, y), k = len > 1 ? 1 / len : 1;
+    h.clicks = false;
     h.steer = len > 0.05 ? { x: x * k, y: y * k } : null;
     if (h.steer && h.recall) cancelRecall(h);
   },
   // The attack stick was released. x, y: the direction of the shot. id: a ghoul, a monster or a building, or 0 for a free shot.
   fire(h, x, y, id) {
+    h.clicks = false;
     h.wish = { a: Math.atan2(y, x), id, at: state.time };
     if (h.recall) cancelRecall(h);
   },

@@ -19,8 +19,10 @@ if (!DIFFS[sel.diff]) sel.diff = 'normal';
 if (sel.size) { sel.type = sel.size === 3 ? 'team' : 'duel'; delete sel.size; }      // choice saved by an older version
 if (!MODES[sel.type]) sel.type = 'duel';
 // What is written on the keys. slot: 0-3 abilities, 4 gadget, 5 stim, 6 Twin
-const KEY_NAMES = ['Q', 'E', 'F', 'R', 'Shift', 'C', 'Space'];
-const keyName = slot => KEY_NAMES[slot];
+const KEY_NAMES = { aimed: ['Q', 'E', 'F', 'R', 'Shift', 'C', 'Space'], click: ['Q', 'W', 'E', 'R', 'D', 'F', 'Space'] };
+const keyName = slot => (clicksOn() ? KEY_NAMES.click : KEY_NAMES.aimed)[slot];
+// The ways to play: id, the name on the menu button, the name in the settings.
+const CONTROLS = [['keys', 'W A S D + mouse', 'W A S D and mouse: you aim, like in Brawl Stars'], ['click', 'Right click', 'Right click: like in Dota and LoL'], ['sticks', 'Joysticks', 'Joysticks on the screen']];
 // A short text: how to use an ability, the relic (4), the flask (5) or the Twin (6).
 function howTo(slot) {
   const aim = slot < 5 && !NO_AIM.includes(slotKind(slot));
@@ -262,9 +264,9 @@ function chooseMod(i) {
 // A short list of first steps for new players.
 // Each step: the text, when it is done, and the level it waits for. New things are explained only when they are open.
 const COACH = [
-  [() => (sticksOn() ? 'Drag on the left side to walk. ' : 'Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. ') + (state.night ? 'The monsters come from the right.' : 'Follow your ghouls.'), p => p.walk > 700],
-  [() => `${sticksOn() ? 'Tap the right side to attack a ghoul' : 'Point at an enemy ghoul and click'}. A pale yellow bar means: one hit finishes it. Only the last hit gives you dollars. Make 4 last hits.`, p => p.lastHits >= 4],
-  [() => `${sticksOn() ? 'Drag the right side to aim, let go to shoot' : 'Hold the left button to aim, let go to shoot'}. Shots at heroes fly straight, so aim where they will be. Hit one.`, p => p.sum.hero > 0],
+  [() => (sticksOn() ? 'Drag on the left side to walk. ' : clicksOn() ? 'Click the road with the right mouse button to walk. ' : 'Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. ') + (state.night ? 'The monsters come from the right.' : 'Follow your ghouls.'), p => p.walk > 700],
+  [() => `${sticksOn() ? 'Tap the right side to attack a ghoul' : clicksOn() ? 'Right-click an enemy ghoul to attack it' : 'Point at an enemy ghoul and click'}. A pale yellow bar means: one hit finishes it. Only the last hit gives you dollars. Make 4 last hits.`, p => p.lastHits >= 4],
+  [() => clicksOn() ? 'Right-click an enemy hero. You follow them and attack by yourself. Right-click the road to walk away. Hit one hero.' : `${sticksOn() ? 'Drag the right side to aim, let go to shoot' : 'Hold the left button to aim, let go to shoot'}. Shots at heroes fly straight, so aim where they will be. Hit one.`, p => p.sum.hero > 0],
   [() => `Your first ability is open. ${howTo(0)}`, p => (p.casts || 0) >= 1, 2],
   [() => 'There are three roads. Run between the houses to help on another road. You are faster there.', p => ui.roads.size >= 2],
   [() => 'Press <kbd>B</kbd> to go home and <kbd>P</kbd> to buy something.', p => p.items.length >= 1, UNLOCK.shop],
@@ -369,7 +371,7 @@ function refreshMenu() {
   for (const box of [el.sizePick, el.diffPick, el.gadgetPick, el.paintPick, el.heroPick]) for (const b of box.children) { const on = b.dataset.id === box.current(); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
   const d = HEROES[sel.hero], paint = PAINTS[myPaint()], look = Object.assign({}, d.look, paint.look), g = GADGETS[myGadget()], probe = menuHero();
   el.sizeNote.innerHTML = MODES[sel.type].note + (MODES[sel.type].night && career.night ? ` <b>Your best: wave ${career.night}.</b>` : ''); el.gadgetKey.textContent = keyName(4);
-  el.controlBtn.innerHTML = sticksOn() ? 'Controls: <b>Joysticks</b>' : 'Controls: <b>W A S D + mouse</b>';
+  el.controlBtn.innerHTML = `Controls: <b>${CONTROLS.find(c => c[0] === settings.control)[1]}</b>`;
   el.diffNote.textContent = DIFFS[sel.diff].note; el.gadgetNote.innerHTML = `<b>${g.name}.</b> ${g.desc(probe)} It opens at level ${UNLOCK.relic}.`;
   [...el.paintPick.children].forEach(b => { const q = PAINTS[b.dataset.id], l = Object.assign({}, d.look, q.look); b.classList.toggle('locked', q.level > career.level); [l.armor, l.cloth, l.accent].forEach((c, i) => { b.querySelectorAll('i')[i].style.background = c; }); });
   const locked = ui.lockedPaint && PAINTS[ui.lockedPaint]; ui.lockedPaint = null;
@@ -397,7 +399,7 @@ function openSettings() {
   const check = (key, name, note) => `<label class="check"><input type="checkbox" data-key="${key}"${settings[key] ? ' checked' : ''}><span><b>${name}</b><small>${note}</small></span></label>`;
   openCover(el.settings, `<h2>Settings</h2><h3>Graphics</h3><div class="pills" id="qPick">${q.map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.quality === id}">${n}</button>`).join('')}</div><p class="small">Auto lowers the quality if the game runs slowly.</p>
     <h3>Sound</h3><label class="range">Music<input type="range" min="0" max="1" step="0.05" data-key="music" value="${settings.music}"></label><label class="range">Effects<input type="range" min="0" max="1" step="0.05" data-key="sfx" value="${settings.sfx}"></label><label class="check"><input type="checkbox" id="muteBox"${audio.muted ? ' checked' : ''}><span><b>Mute everything</b><small>Key M</small></span></label>
-    <h3>Game</h3><div class="pills" id="cPick">${[['keys', 'W A S D and mouse'], ['sticks', 'Joysticks on the screen']].map(([id, n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.control === id}">${n}</button>`).join('')}</div>${check('voice', 'Announcer voice', 'Your computer reads the big messages aloud.')}${check('instant', 'Instant abilities', 'Use an ability at once when you press the key, without holding to aim.')}${check('shake', 'Screen shake', 'The camera shakes when something explodes.')}${check('flashes', 'Flash effects', 'Bright flashes, lightning, and a moving picture when you are hit.')}`);
+    <h3>Game</h3><div class="pills" id="cPick">${CONTROLS.map(([id, , n]) => `<button type="button" class="pill" data-id="${id}" aria-pressed="${settings.control === id}">${n}</button>`).join('')}</div>${check('voice', 'Announcer voice', 'Your computer reads the big messages aloud.')}${check('instant', 'Instant abilities', 'Use an ability at once when you press the key, without holding to aim.')}${check('shake', 'Screen shake', 'The camera shakes when something explodes.')}${check('flashes', 'Flash effects', 'Bright flashes, lightning, and a moving picture when you are hit.')}`);
   const save = () => store.set('settings', settings);
   for (const b of el.settings.querySelectorAll('#qPick button')) b.addEventListener('click', () => { settings.quality = b.dataset.id; save(); applyQuality(); for (const o of b.parentNode.children) o.setAttribute('aria-pressed', String(o === b)); sfx('click'); });
   for (const b of el.settings.querySelectorAll('#cPick button')) b.addEventListener('click', () => { setControl(b.dataset.id); for (const o of b.parentNode.children) o.setAttribute('aria-pressed', String(o === b)); sfx('click'); });
@@ -405,17 +407,18 @@ function openSettings() {
   el.settings.querySelector('#muteBox').addEventListener('change', e => setMuted(e.target.checked));
 }
 function setControl(id) {
-  releaseMouse(); ui.aim = -1;
+  releaseMouse(); ui.aim = -1; ui.amove = false; ui.marker = null;
   settings.control = id; store.set('settings', settings); ui.keys = {}; showSticks(); buildHelp(); refreshMenu();
   if (state.mode === 'play' && state.player) { const step = ui.coach, roads = ui.roads; stopSteer(); buildHud(); ui.coach = step; ui.roads = roads; showCoach(); }
 }
 function showSticks() { document.body.classList.toggle('sticks', sticksOn()); el.sticks.hidden = !sticksOn(); }
 function buildHelp() {
-  const keys = !sticksOn(), k = (...a) => a.map(n => `<kbd>${n}</kbd>`).join('');
+  const keys = !sticksOn(), click = clicksOn(), k = (...a) => a.map(n => `<kbd>${n}</kbd>`).join('');
   el.helpList.innerHTML = [
+    ...(click ? [[k('Right button'), 'walk, or attack the enemy under the pointer. Hold to keep walking'], [k('A'), 'then left button: walk and attack everything on the way'], [k('S'), 'stop, and do not attack']] : [
     keys ? [k('W', 'A', 'S', 'D'), 'walk'] : [k('Left side'), 'drag: walk'],
     keys ? [k('Left button'), 'attack toward the pointer. Hold to see the line, let go to shoot'] : [k('Right side'), 'drag to aim, let go to shoot. Tap: attack the best ghoul'],
-    keys ? [k('Right button'), 'do not shoot'] : [k('Back to the middle'), 'do not shoot'],
+    keys ? [k('Right button'), 'do not shoot'] : [k('Back to the middle'), 'do not shoot']]),
     [k(...[0, 1, 2, 3].map(keyName)), keys ? 'abilities. Hold to aim, let go to use' : 'abilities. Or drag their buttons to aim'], [k('Space'), 'your Twin repeats your last 5 seconds. Press again to swap places'],
     [k(keyName(4)), 'your relic'], [k(keyName(5)), 'flask: heal yourself'], [k('1', '2', '3'), 'sign a pact'],
     [k('B'), 'go home (stand still for 4 seconds)'], [k('P'), 'shop'], [k('Tab'), 'hold to see the score table'], [k('Wheel'), 'move the camera closer or farther'], [k('M'), 'sound on or off'], [k('Esc'), 'pause and menu'],
@@ -432,7 +435,7 @@ function openCareer() {
 /* =====================================================================
    Mouse and keys
    ===================================================================== */
-const mouse = { sx: 0, sy: 0, down: false, seen: false };
+const mouse = { sx: 0, sy: 0, down: false, seen: false, walk: false, button: 0, lastCmd: 0 };          // walk: the held button makes the hero walk
 function mouseWorld() {
   const p = state.player;
   if (!mouse.seen) return p ? { x: p.x + Math.cos(p.facing) * 400, y: p.y + Math.sin(p.facing) * 400 } : { x: cam.x, y: cam.y };
@@ -455,7 +458,7 @@ function enemyAt(x, y) {
    Ability buttons work the same way: drag to aim and let go, or tap.
    With W A S D and a mouse: hold the left button (or the key of an ability) to aim, let go to use it. */
 const ATTACK = 9, STICK_R = 62, DEAD = 0.25;          // ATTACK: the number of the basic attack in ui.aim. DEAD: a stick closer to its middle than this does nothing
-const sticksOn = () => settings.control === 'sticks';
+const sticksOn = () => settings.control === 'sticks', clicksOn = () => settings.control === 'click';
 const attackReady = () => state.mode === 'play' && !state.over && !ui.intro && !ui.paused && state.player && state.player.alive && !(ui.offer && !net.on);
 ui.pull = null;           // the pulled attack stick or ability button: x, y from -1 to 1
 // The place the player aims at now.
@@ -467,10 +470,11 @@ function aimPoint() {
   return { x: p.x + q.x * reach, y: p.y + q.y * reach };
 }
 function shoot(dx, dy, target) { const len = Math.hypot(dx, dy) || 1; order('fire', dx / len * 1000, dy / len * 1000, target ? target.id : 0); }
+const protectedNote = t => toast(t.kind === 'beacon' ? 'The Beacon is protected. Destroy the last tower first.' : 'This tower is protected. Destroy one of the road towers first.');
 // The mouse was released: a ghoul under the pointer gets the shot for sure. Everything else is a straight shot, so heroes must be aimed at.
 function shootAt(w) {
   const p = state.player, t = enemyAt(w.x, w.y);
-  if (t && t.invulnerable) toast(t.kind === 'beacon' ? 'The Beacon is protected. Destroy the last tower first.' : 'This tower is protected. Destroy one of the road towers first.');
+  if (t && t.invulnerable) protectedNote(t);
   shoot(w.x - p.x, w.y - p.y, t && canLock(t) && !t.invulnerable && canHit(p, t) ? t : null);
 }
 // A short tap on the attack stick: first a ghoul that one hit can finish, then the closest one. Never a hero.
@@ -543,6 +547,7 @@ const STEER = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
 const steering = { sent: '', at: 0 };
 function handleSteer(now) {
   const p = state.player;
+  if (clicksOn()) return;
   if (!p || !p.alive) { steering.sent = ''; return; }
   let x = 0, y = 0;
   if (!ui.paused) {
@@ -557,9 +562,10 @@ function handleSteer(now) {
   order('steer', x, y);
 }
 function stopSteer() { steering.sent = ''; order('steer', 0, 0); }
-function releaseMouse() { mouse.down = false; ui.pull = null; if (ui.aim === ATTACK) ui.aim = -1; for (const name in stick) { stick[name] = null; showStick(name, null); } }
+function releaseMouse() { mouse.down = mouse.walk = false; ui.pull = null; if (ui.aim === ATTACK) ui.aim = -1; for (const name in stick) { stick[name] = null; showStick(name, null); } }
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerType === 'touch' && !sticksOn() && state.mode === 'play') { setControl('sticks'); toast('Left side: walk. Right side: drag to aim, let go to shoot.'); }
+  if (clicksOn()) return;          // see mousedown below
   if (!attackReady() && !(sticksOn() && state.mode === 'play' && !ui.intro && !ui.paused)) return;
   e.preventDefault(); canvas.focus(); trackPointer(e);
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not important */ }
@@ -568,8 +574,12 @@ canvas.addEventListener('pointerdown', e => {
   if (ui.aim >= 0) { fireAim(); return; }                                           // an ability is aimed with its key: the left button uses it
   mouse.down = true; ui.aim = ATTACK; ui.aimSince = performance.now();
 });
-window.addEventListener('pointermove', e => { trackPointer(e); dragStick(e); });
+window.addEventListener('pointermove', e => {
+  trackPointer(e); dragStick(e);
+  if (mouse.down && (e.buttons & 2)) { mouse.down = false; ui.aim = -1; }          // the right button while the left one is down: no pointerdown comes for it, only this event
+});
 canvas.addEventListener('pointerup', e => {
+  if (clicksOn()) return;
   if (sticksOn()) { dropStick(e); return; }
   if (e.button !== 0) return;
   const go = mouse.down && ui.aim === ATTACK && attackReady();
@@ -577,6 +587,30 @@ canvas.addEventListener('pointerup', e => {
   if (go) { trackPointer(e); shootAt(mouseWorld()); }
 });
 canvas.addEventListener('pointercancel', e => { dropStick(e, true); releaseMouse(); });
+/* ---------- right-click controls, like in Dota and LoL ----------
+   Right button: walk, or attack the enemy under the pointer. A, then the left button: walk and attack everything on the way.
+   These are mouse events, not pointer events: a pointer event does not come for the second button while the first one is down. */
+function clickOrderAt(sweep) {
+  const w = mouseWorld(), t = enemyAt(w.x, w.y), mark = (q, attack) => { ui.marker = { x: q.x, y: q.y, attack, at: performance.now() }; };
+  ui.amove = false; mouse.walk = false;
+  if (t && t.invulnerable) { protectedNote(t); sfx('deny'); return; }
+  if (t) { order('attack', t.id); mark(t, true); return; }
+  const g = groundPoint(w); order(sweep ? 'sweep' : 'go', g.x, g.y); mark(g, sweep); mouse.walk = !sweep;
+}
+// Hold the right button to keep walking toward the pointer.
+function handleHeldMouse(now) {
+  if (!mouse.walk || !clicksOn() || !attackReady() || now - mouse.lastCmd < 90) return;
+  mouse.lastCmd = now; const g = groundPoint(mouseWorld()); order('go', g.x, g.y);
+}
+canvas.addEventListener('mousedown', e => {
+  if (!clicksOn()) return;
+  e.preventDefault(); canvas.focus(); trackPointer(e);
+  if (!attackReady()) return;
+  if (e.button === 2 || (e.button === 0 && e.ctrlKey)) { ui.aim = -1; mouse.button = e.button; mouse.lastCmd = performance.now(); clickOrderAt(false); }          // Ctrl + click is the right button on a Mac
+  else if (e.button === 0) { if (ui.aim >= 0) fireAim(); else if (ui.amove) clickOrderAt(true); }
+});
+window.addEventListener('mouseup', e => { if (e.button === mouse.button) mouse.walk = false; });
+window.addEventListener('contextmenu', e => { if (clicksOn() && state.mode === 'play' && !el.hud.hidden) e.preventDefault(); });          // the button can come up over a panel
 window.addEventListener('blur', () => { releaseMouse(); ui.keys = {}; ui.aim = -1; el.board.hidden = true; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { if (state.mode !== 'play') return; e.preventDefault(); cam.zoom = clamp(cam.zoom * Math.exp(-e.deltaY * 0.0012), 0.78, 1.5); }, { passive: false });
@@ -598,19 +632,19 @@ function useQueued() {
 }
 function pressTwin() { const p = state.player; if (p.alive && stunned(p)) { ui.queued = { i: 6, at: state.time }; return; } order('twin'); }
 function fireAim() { const i = ui.aim; ui.aim = -1; if (i >= 0) useSlot(i); }
-const SLOTS = { KeyQ: 0, KeyE: 1, KeyF: 2, KeyR: 3, ShiftLeft: 4 };
-const slotOf = code => SLOTS[code];
+const SLOTS = { aimed: { KeyQ: 0, KeyE: 1, KeyF: 2, KeyR: 3, ShiftLeft: 4 }, click: { KeyQ: 0, KeyW: 1, KeyE: 2, KeyR: 3, KeyD: 4 } };
+const slotOf = code => (clicksOn() ? SLOTS.click : SLOTS.aimed)[code];
 
-function setPaused(on) { ui.paused = on; el.pause.hidden = !on; el.pauseTitle.textContent = net.on ? 'Menu' : 'Paused'; el.pauseNote.hidden = !net.on; ui.aim = -1; releaseMouse(); if (on) { el.board.hidden = true; el.resumeBtn.focus(); } else canvas.focus(); }
+function setPaused(on) { ui.paused = on; el.pause.hidden = !on; el.pauseTitle.textContent = net.on ? 'Menu' : 'Paused'; el.pauseNote.hidden = !net.on; ui.aim = -1; ui.amove = false; releaseMouse(); if (on) { el.board.hidden = true; el.resumeBtn.focus(); } else canvas.focus(); }
 window.addEventListener('keydown', e => {
   if (e.code === 'Escape' && !el.settings.hidden) { closeCover(el.settings); return; }
   if (e.code === 'Escape' && !el.career.hidden) { closeCover(el.career); return; }
   if (state.mode !== 'play' || e.metaKey || e.ctrlKey || e.altKey) return;
   const p = state.player, slot = slotOf(e.code);
-  if (STEER[e.code] && !ui.paused) { ui.keys[e.code] = true; return; }
+  if (!clicksOn() && STEER[e.code] && !ui.paused) { ui.keys[e.code] = true; return; }
   if (e.code === 'Tab' && !ui.paused && !state.over) { e.preventDefault(); if (!e.repeat) { cache.board = undefined; el.board.hidden = false; } return; }
   if (e.code === 'Escape') {
-    if (ui.aim >= 0) { ui.aim = -1; mouse.down = false; } else if (!el.shop.hidden || !el.help.hidden) { toggleShop(false); toggleHelp(false); } else if (!state.over && !ui.intro) setPaused(!ui.paused);
+    if (ui.aim >= 0 || ui.amove) { ui.aim = -1; ui.amove = false; mouse.down = false; } else if (!el.shop.hidden || !el.help.hidden) { toggleShop(false); toggleHelp(false); } else if (!state.over && !ui.intro) setPaused(!ui.paused);
     return;
   }
   if (e.repeat || state.over || ui.intro) return;
@@ -621,15 +655,17 @@ window.addEventListener('keydown', e => {
   ui.lastKey = e.code;
   if (e.code === 'KeyP') { if (p.level < UNLOCK.shop) toast(`The shop opens at level ${UNLOCK.shop}.`); else toggleShop(); e.preventDefault(); return; }
   if (slot !== undefined) {
-    e.preventDefault();
+    e.preventDefault(); ui.amove = false;
     if (!p.alive) return;
     if (sticksOn()) { const a = smartAim(p, slot < 4 ? p.def.abilities[slot].ai : { range: 500 }); if (slot < 4) order('cast', slot, a.x, a.y); else order('gadget', a.x, a.y); return; }
     mouse.down = false;
     const ready = slot < 4 ? canCast(p, slot) : p.level >= UNLOCK.relic && p.gadgetCd <= 0;
     if (!ready || settings.instant || NO_AIM.includes(slotKind(slot))) { ui.aim = -1; useSlot(slot); } else ui.aim = slot;
-  } else if (e.code === 'KeyC') order('stim');
+  } else if (e.code === (clicksOn() ? 'KeyF' : 'KeyC')) order('stim');
   else if (e.code === 'Space') { e.preventDefault(); pressTwin(); }
   else if (e.code === 'KeyB') order('home');
+  else if (clicksOn() && e.code === 'KeyA') { if (p.alive) { ui.aim = -1; ui.amove = true; } }
+  else if (clicksOn() && e.code === 'KeyS') { mouse.walk = false; ui.amove = false; order('stop'); }
 });
 window.addEventListener('keyup', e => {
   if (e.code === 'Tab') el.board.hidden = true;
@@ -638,6 +674,6 @@ window.addEventListener('keyup', e => {
 });
 const press = (id, fn, stay) => el[id].addEventListener('click', () => { sfx('click'); fn(); if (!stay) canvas.focus(); });
 press('shopBtn', () => toggleShop()); press('shopClose', () => toggleShop(false)); press('helpBtn', () => toggleHelp(el.help.hidden)); press('helpClose', () => toggleHelp(false));
-press('menuBtn', () => setPaused(true), true); press('resumeBtn', () => setPaused(false)); press('pauseSettings', openSettings, true); press('settingsBtn', () => { initAudio(); openSettings(); }, true); press('careerBtn', openCareer, true); press('controlBtn', () => setControl(sticksOn() ? 'keys' : 'sticks'), true);
+press('menuBtn', () => setPaused(true), true); press('resumeBtn', () => setPaused(false)); press('pauseSettings', openSettings, true); press('settingsBtn', () => { initAudio(); openSettings(); }, true); press('careerBtn', openCareer, true); press('controlBtn', () => setControl(CONTROLS[(CONTROLS.findIndex(c => c[0] === settings.control) + 1) % CONTROLS.length][0]), true);
 buildHelp(); showSticks();
 el.quickBuy.addEventListener('click', () => { if (el.quickBuy.dataset.id) buy(el.quickBuy.dataset.id); canvas.focus(); });

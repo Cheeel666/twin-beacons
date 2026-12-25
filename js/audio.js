@@ -3,7 +3,7 @@
    Sound and music. Everything is made by a small synth in the browser, there are no sound files.
    ===================================================================== */
 const settings = Object.assign({ quality: 'auto', music: 0.5, sfx: 0.8, shake: true, flashes: true, instant: false, voice: true, control: 'keys' }, store.get('settings', {}));
-if (settings.control !== 'sticks') settings.control = 'keys';          // older versions had "click to walk"
+if (!['keys', 'click', 'sticks'].includes(settings.control)) settings.control = 'keys';          // an older version saved 'mouse'
 const audio = { ctx: null, last: {}, kicks: [], muted: store.get('muted', false) === true };
 
 function initAudio() {
