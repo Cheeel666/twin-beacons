@@ -11,6 +11,8 @@ const net = {
   to: null,           // who gets the messages now: 'me', one guest, or null for everybody
   depth: 0,           // more than 0: inside an effect that was already sent
   guests: [],
+  guess: false,       // a guest shows their own action before the host answers, so nothing may change the match now. See lag.js
+  skip: null,         // the guest who sees the effects of this action already
 };
 
 // Messages, sounds and numbers for only one person: the one who plays this hero. For bots nothing happens.

@@ -893,17 +893,16 @@ function hurtFriend(h, range, self) {
 function blast(o) {
   const own = actorOf(o.src);
   if (own.mods && mod(own, 'big') && !o.sized) { o = Object.assign({}, o, { r: o.r * 1.25, dmg: o.dmg * 1.1, sized: true }); fxRing(o.x, o.y, o.r * 0.6, o.r, 0.35, '#ffffff', 4); }
-  for (const u of state.units.slice()) {
-    if (!u.alive || u.team === o.src.team || !isSoft(u) || flying(u)) continue;
-    if (Math.hypot(u.x - o.x, u.y - o.y) <= o.r + u.r) {
-      if (o.pull && u.kind !== 'boss' && u.kind !== 'turret') {
-        const p = freeSpot(lerp(u.x, o.x, o.pull), lerp(u.y, o.y, o.pull), u.r * 0.8);
-        fxBeam(u.x, u.y, p.x, p.y, 'rgba(255,210,61,.8)', 5, 0.25);
-        u.x = p.x; u.y = p.y;
-      }
-      applyHit(o, u);
-    }
+  for (const u of state.units.slice()) if (u.guest && u.team !== o.src.team) whenSeen(u, () => blastHit(o, u)); else blastHit(o, u);          // the hero of a friend: see lag.js
+}
+function blastHit(o, u) {
+  if (!u.alive || u.team === o.src.team || !isSoft(u) || flying(u) || Math.hypot(u.x - o.x, u.y - o.y) > o.r + u.r) return;
+  if (o.pull && u.kind !== 'boss' && u.kind !== 'turret') {
+    const p = freeSpot(lerp(u.x, o.x, o.pull), lerp(u.y, o.y, o.pull), u.r * 0.8);
+    fxBeam(u.x, u.y, p.x, p.y, 'rgba(255,210,61,.8)', 5, 0.25);
+    u.x = p.x; u.y = p.y;
   }
+  applyHit(o, u);
 }
 function applyHit(o, u) {
   dealDamage(o.src, u, o.dmg, 'spell');
@@ -1078,7 +1077,7 @@ function heroAttack(u, a, lock) {
   if (u.kind === 'hero') {
     getLoud(u); noteEvent(u, 'attack', { tgt: lock, a });
     if (u.projSpeed) forPlayer(u, () => recoil(a));
-    if (u.crit > 0 && (!lock || isSoft(lock)) && Math.random() < u.crit) { crit = true; dmg *= u.critMul; }
+    if (u.crit > 0 && !net.guess && (!lock || isSoft(lock)) && Math.random() < u.crit) { crit = true; dmg *= u.critMul; }
     for (const b of u.buffs) if (b.empower) { extra += b.empower; b.t = 0; }
   }
   if (!u.projSpeed) { swingHit(u, a, dmg, extra, crit, lock); return true; }
@@ -1293,13 +1292,19 @@ function playerStep(h, dt) {
     if (state.time - h.shotAt > 0.3) h.facing = Math.atan2(h.steer.y, h.steer.x);
     h.moving = true; h.walk += step * Math.hypot(h.steer.x, h.steer.y);
   }
+  shootWish(h);
+}
+function shootWish(h) {
   const w = h.wish;
   if (!w) return;
   if (state.time - w.at > WISH_TIME) { h.wish = null; return; }
   if (h.atkTimer > 0) return;
   h.wish = null;
-  const t = w.id ? state.units.find(u => u.id === w.id) : null, ok = t && t.alive && t.team !== h.team && canLock(t) && !t.invulnerable && sees(h.team, t) && canHit(h, t);
-  heroAttack(h, ok ? Math.atan2(t.y - h.y, t.x - h.x) : w.a, ok ? t : null);
+  const shot = () => {
+    const t = w.id ? state.units.find(u => u.id === w.id) : null, ok = t && t.alive && t.team !== h.team && canLock(t) && !t.invulnerable && sees(h.team, t) && canHit(h, t);
+    heroAttack(h, ok ? Math.atan2(t.y - h.y, t.x - h.x) : w.a, ok ? t : null);
+  };
+  if (h.guest && w.lag) lookBack(h.guest, w, shot); else shot();          // the shot of a friend: see lag.js
 }
 
 function pickCreepTarget(c) {
@@ -1427,49 +1432,53 @@ function updateTower(s, dt) {
 
 function updateProjectiles(dt) {
   const list = state.projectiles;
-  for (let i = list.length - 1; i >= 0; i--) {
-    const p = list[i];
-    let done = false;
-    if (p.type === 'homing') {
-      const t = p.tgt;
-      if (!t.alive) done = true;
-      else {
-        const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy), step = p.speed * dt;
-        if (d <= step + t.r * 0.6) {
-          dealDamage(p.src, t, p.dmg, 'attack', p.crit);
-          if (p.src.type === 'widow' && t.kind === 'hero') addBuff(t, { id: 'slow', dur: 1.2, slow: 0.3 });          // sticky threads
-          if (p.src.kind === 'hero' && !p.bounce) attackLanded(p.src, t, p.extra);
-          fxSparks(t.x, t.y, p.color, p.big ? 10 : p.crit ? 9 : 3, p.crit ? 300 : 170, 4);
-          if (p.big) fxRing(t.x, t.y, 6, 46, 0.22, p.color, 5);
-          done = true;
-        } else { p.x += dx / d * step; p.y += dy / d * step; p.a = Math.atan2(dy, dx); }
-      }
-    } else {
-      for (let sub = 0; sub < 2 && !done; sub++) {
-        const step = p.speed * dt / 2;
-        p.x += p.dx * step; p.y += p.dy * step; p.traveled += step;
-        for (const u of state.units) {
-          if (!u.alive || p.hit.has(u.id)) continue;
-          if (p.gift && u.team === p.team && u.kind === 'hero' && Math.hypot(u.x - p.x, u.y - p.y) <= p.radius + u.r) {          // the plane drops a shield for teammates
-            p.hit.add(u.id); addBuff(u, { id: 'airdrop', dur: 5, shield: p.gift }); fxRing(u.x, u.y, 90, 40, 0.35, '#ffe3f1', 6);
-          }
-          if (u.team === p.team || (!isSoft(u) && !p.basic) || flying(u)) continue;
-          if (Math.hypot(u.x - p.x, u.y - p.y) <= p.radius + u.r * (isSoft(u) ? 1 : 0.8)) {
-            if (p.basic) { shotHit(p, u); fxSparks(p.x, p.y, p.color, p.crit ? 9 : 4, p.crit ? 300 : 190, 4); done = true; break; }
-            if (p.boom) { done = true; break; }
-            p.hit.add(u.id);
-            applyHit(p, u);
-            fxSparks(u.x, u.y, p.color, 6, 220, 5);
-            if (!p.pierce) { done = true; break; }
-          }
-        }
-        if (p.basic && !done && inWall(p.x, p.y, 0)) { fxSparks(p.x, p.y, '#cdb58a', 3, 120, 3); done = true; }
-        if (p.traveled >= p.range) done = true;
-      }
-      if (done && p.boom) { blast({ src: p.src, x: p.x, y: p.y, r: p.boom, dmg: p.dmg }); fxExplode(p.x, p.y, p.boom * 0.5, p.color); sfxAt('pop', p); }
-    }
-    if (done) list.splice(i, 1);
+  for (let i = list.length - 1; i >= 0; i--) if (stepShot(list[i], dt)) list.splice(i, 1);
+}
+// One shot flies a little. Returns true when it is over.
+function stepShot(p, dt) {
+  if (p.type === 'homing') {
+    const t = p.tgt;
+    if (!t.alive) return true;
+    const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy), step = p.speed * dt;
+    if (d > step + t.r * 0.6) { p.x += dx / d * step; p.y += dy / d * step; p.a = Math.atan2(dy, dx); return false; }
+    dealDamage(p.src, t, p.dmg, 'attack', p.crit);
+    if (p.src.type === 'widow' && t.kind === 'hero') addBuff(t, { id: 'slow', dur: 1.2, slow: 0.3 });          // sticky threads
+    if (p.src.kind === 'hero' && !p.bounce) attackLanded(p.src, t, p.extra);
+    fxSparks(t.x, t.y, p.color, p.big ? 10 : p.crit ? 9 : 3, p.crit ? 300 : 170, 4);
+    if (p.big) fxRing(t.x, t.y, 6, 46, 0.22, p.color, 5);
+    return true;
   }
+  let done = false;
+  for (let sub = 0; sub < 2 && !done; sub++) {
+    const step = p.speed * dt / 2;
+    p.x += p.dx * step; p.y += p.dy * step; p.traveled += step;
+    for (const u of state.units) {
+      if (!u.alive || p.hit.has(u.id)) continue;
+      if (p.gift && u.team === p.team && u.kind === 'hero' && Math.hypot(u.x - p.x, u.y - p.y) <= p.radius + u.r) {          // the plane drops a shield for teammates
+        p.hit.add(u.id); addBuff(u, { id: 'airdrop', dur: 5, shield: p.gift }); fxRing(u.x, u.y, 90, 40, 0.35, '#ffe3f1', 6);
+      }
+      if (u.guest && lagOf(u)) continue;          // a friend gets the time to dodge: see lateShots in lag.js
+      if (shotTouches(p, u) && shotLands(p, u)) { done = true; break; }
+    }
+    if (p.basic && !done && inWall(p.x, p.y, 0)) { fxSparks(p.x, p.y, '#cdb58a', 3, 120, 3); done = true; }
+    if (p.traveled >= p.range) done = true;
+  }
+  if (done) shotEnds(p);
+  return done;
+}
+const shotTouches = (p, u) => u.team !== p.team && (isSoft(u) || p.basic) && !flying(u) && Math.hypot(u.x - p.x, u.y - p.y) <= p.radius + u.r * (isSoft(u) ? 1 : 0.8);
+// A straight shot meets a unit. Returns true when the shot stops there.
+function shotLands(p, u) {
+  if (p.basic) { shotHit(p, u); fxSparks(p.x, p.y, p.color, p.crit ? 9 : 4, p.crit ? 300 : 190, 4); return true; }
+  if (p.boom) return true;
+  p.hit.add(u.id);
+  applyHit(p, u);
+  fxSparks(u.x, u.y, p.color, 6, 220, 5);
+  return !p.pierce;
+}
+function shotEnds(p) {
+  if (!p.boom) return;
+  blast({ src: p.src, x: p.x, y: p.y, r: p.boom, dmg: p.dmg }); fxExplode(p.x, p.y, p.boom * 0.5, p.color); sfxAt('pop', p);
 }
 function updateAoes(dt) {
   for (let i = state.aoes.length - 1; i >= 0; i--) {
