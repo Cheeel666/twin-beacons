@@ -1,7 +1,7 @@
 'use strict';
 /* =====================================================================
    Helpers, world layout and all game numbers.
-   Files load in this order: data, game, twin, street, park, bots, orders, audio, post, world, units, juice, forest, portraits, ui, relay, net, pwa, main.
+   Files load in this order: data, game, twin, street, park, bots, orders, audio, post, world, units, juice, forest, portraits, ui, relay, net, lag, pwa, main.
    They share one global scope, so there is nothing to build.
    ===================================================================== */
 const TAU = Math.PI * 2;

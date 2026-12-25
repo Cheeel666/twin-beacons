@@ -6,6 +6,8 @@
    and a free server can lose messages. So we use all ways at the same time:
 
    - direct: the browsers talk to each other (WebRTC). The fastest way.
+   - own server: many networks do not let two browsers talk directly. Then our own server passes the messages on.
+     Near the players this is almost as fast as the direct way. The browser chooses between these two by itself.
    - lines: free public message servers. They help the browsers to find each other, and they carry
      the match while there is no direct way.
 
@@ -22,6 +24,10 @@ const LINES = [
 ];
 // These servers only tell a browser its own internet address.
 const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478', 'stun:stun.nextcloud.com:443'] }] };
+// Our own server. server/README.md tells how to make one, and server/setup.sh prints this line. null: there is none.
+// Everybody can read the password here. This is fine: it only lets a browser use the server, and the server has limits.
+const OWN_SERVER = { host: '153.51.163.122', user: 'twin', password: '99f56607c3ce8e780d4fcd48', ports: [3478] };
+if (OWN_SERVER) ICE.iceServers.push({ urls: [`turn:${OWN_SERVER.host}:3478?transport=udp`, ...OWN_SERVER.ports.map(p => `turn:${OWN_SERVER.host}:${p}?transport=tcp`)], username: OWN_SERVER.user, credential: OWN_SERVER.password });
 const RELAY_EVERY = 1 / 15;           // seconds between two pictures of the match over a line: be polite to a free server
 const SIGNAL = '\u0001';              // a message that starts with this helps to make the direct way. The game does not see it
 const PACK = '\u0002';                // and this: a list of messages in one
@@ -217,7 +223,8 @@ const openWire = (() => {
           if (owe && now - askAt > (cur && cur.direct ? 100 : cur && full(cur) ? 500 : 180)) answer(early.size > 0);
           // No answer for too long: send the oldest message again, over all ways. Only this one, because a slow server gets slower with every copy.
           const first = queue[0], wait = first && Math.max(cur && cur.direct ? 500 : 700, 3 * (cur && cur.rtt || 300)) * Math.min(4, 2 ** first.tries);
-          if (first && now - first.at > wait) { if (cur) cur.bad = Math.min(8, cur.bad + 1); again(first, true); }
+          // A line that does this is bad. A direct way never loses messages: it only waits when a page stands still for a moment, for example at the start of a match.
+          if (first && now - first.at > wait) { if (cur && !cur.direct) cur.bad = Math.min(8, cur.bad + 1); again(first, true); }
           if (!host && !direct() && now > dialAt) dial(now);
         },
         get idle() { return performance.now() - heardAt; },
@@ -243,10 +250,17 @@ const openWire = (() => {
           const now = performance.now();
           t.way = { name: 'direct', direct: true, channel, out: plain => { if (channel.readyState === 'open') try { channel.send(plain); } catch (e) { /* the message is sent again later */ } }, rtt: null, best: 1e9, dev: 0, bad: 0, heard: -1e9, pinged: now }; t.openAt = now;
           ways.set(t, t.way); write(t.way, 'p', Math.round(now));          // it counts only after an answer
+          setTimeout(() => nameWay(t).catch(() => {}), 1500);
         };
         channel.onmessage = e => { if (typeof e.data === 'string' && t.way) read(t.way, e.data, link); };
         // Only a way that worked before is worth a new try at once. Otherwise every closed try would start the next one, and their messages would fill the line.
         channel.onclose = () => { const worked = t.way && t.way.rtt !== null && !t.over; if (t.way) log(`direct try ${t.n}: closed`); ways.delete(t); t.way = null; if (worked && !closed) { dials = 0; dialAt = performance.now() + 500; } };
+      }
+      // Do the messages go over our own server?
+      async function nameWay(t) {
+        const all = new Map([...await t.pc.getStats()]), list = [...all.values()], pair = list.find(r => r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded');
+        const ends = pair ? [all.get(pair.localCandidateId), all.get(pair.remoteCandidateId)] : [];
+        if (t.way && ends.some(c => c && c.candidateType === 'relay')) { t.way.name = 'own server'; log(`direct try ${t.n}: over our own server`); }
       }
       async function dial(now) {
         if (!window.RTCPeerConnection) { dialAt = Infinity; return; }

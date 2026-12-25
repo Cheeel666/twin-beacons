@@ -43,8 +43,10 @@ Good to know:
 - The menu does not pause a match with friends. There is also no slow motion, and the match goes on while you choose a pact. The cards are small then, so you can still play.
 - Send a link from the online version of the game. A link from your own computer works only there.
 - The browsers connect directly to each other, so players can technically see each other's internet (IP) address. Play with people you know.
-- Some networks (offices, schools, some mobile networks and VPNs) block direct connections. Then the match goes over a free public message server, a little slower. The game uses all ways at the same time and changes the way by itself, also in the middle of a match. The menu tells you which way you have.
-- Your own hero moves at once, also with a slow connection. Everything else (hits, abilities, other heroes) comes from the host, with the delay that you see in the corner at the bottom left. Under 150 ms is good. If it is more than 250 ms, turn off your VPN for the match: this helps the most.
+- Some networks (offices, schools, some mobile networks and VPNs) block direct connections. Then the match goes over a small server of this game in Moscow. If that does not answer, it goes over a free public message server, a little slower. The game uses all ways at the same time and changes the way by itself, also in the middle of a match. The menu tells you which way you have.
+- You do not wait for the host. Your hero, your attacks, abilities, relic and flask start at once, also with a slow connection. A shot that hits on your screen counts, and if you dodge in time on your screen, you are safe.
+- Damage, money, your Twin and all other heroes come from the host, with the delay that you see in the corner at the bottom left. Under 150 ms is good. If it is more than 250 ms, turn off your VPN for the match: this helps the most.
+- The small server only passes the messages on. How to make another one, for example nearer to your friends: [server/README.md](server/README.md).
 - If the connection breaks or somebody refreshes the page, the game comes back by itself. The host clicks **Play with friends** again after a refresh. The invite link stays the same until the host leaves the room or closes the tab.
 - It does not work? Both of you: click **Copy connection report** in the menu. It shows which way works and which does not. There are no internet addresses in it.
 - Your button says **Connecting…** until your friend can see you. After that it says **Waiting for the host**.
@@ -224,11 +226,13 @@ Plain JavaScript, no build step and no libraries. The files load in this order:
 | `js/ui.js` | Menu, shop, score table, controls: keyboard, mouse, right click and joysticks |
 | `js/relay.js` | The connection to a friend: direct and over message servers, lost messages, changing the way |
 | `js/net.js` | Playing with friends: room, connection, sending the match |
+| `js/lag.js` | Hides the delay: a guest sees their own actions at once, and the host counts hits by what the guest saw |
 | `js/pwa.js` | The game as an app: the Install button |
 | `js/main.js` | Starting and ending a match, the main loop |
 | `css/style.css` | The look of the menus and panels |
 | `sw.js` | Saves a copy of the game, so it opens without internet |
 | `manifest.webmanifest` | Name, icon and window of the installed app |
+| `server/` | How to make an own server for faster matches with friends. The game works without it too |
 | `fonts/`, `icons/` | The three fonts (SIL Open Font License) and the app icons |
 
 **New file in the game?** Add it to the list in `sw.js` too. Without this, the game does not work offline.
