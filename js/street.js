@@ -58,7 +58,7 @@ function modCast(h, i) {
 }
 function modLastHit(h, u) {
   if (mod(h, 'chain')) spawnAoe({ src: h, x: u.x, y: u.y, r: 135, delay: 0.13, dmg: 32 + 10 * h.level, color: '255,138,46', style: 'pop' });
-  if (mod(h, 'loot') && Math.random() < 0.13) state.powers.push({ x: u.x, y: u.y, type: pick(Object.keys(POWERS)), once: true, born: state.time, until: state.time + 14, at: Infinity });
+  if (mod(h, 'loot') && Math.random() < 0.13) state.powers.push({ x: u.x, y: u.y, type: pick(POWER_TYPES), once: true, born: state.time, until: state.time + 14, at: Infinity });
 }
 // Pact "Ghost Trail": a list of short lines. Enemies who stand on one get hurt.
 function layTrails() {
@@ -148,7 +148,7 @@ function updateTrain(dt) {
     const dx = u.x - trackX(u.y);
     if (Math.abs(dx) > TRAIN.half + u.r * 0.55) continue;
     r.hit.add(u); u.trainAt = t;
-    const side = Math.sign(dx) || 1, big = u.type === 'warden';
+    const side = Math.sign(dx) || 1, big = u.type === 'warden' || u.type === 'rider';
     fxSparks(u.x, u.y, '#ffe9a8', 18, 620, 7); fxRing(u.x, u.y, 10, 120, 0.3, '#ffffff', 8); sfxAt('trainHit', u);
     dealDamage(null, u, u.kind === 'hero' ? u.maxHp * TRAIN.hero : big ? u.maxHp * TRAIN.big : 99999, 'true');
     if (!u.alive || big) continue;

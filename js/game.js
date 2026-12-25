@@ -13,7 +13,7 @@ function resetState() {
     blackout: { at: BLACKOUT_FIRST, until: -1, warned: false },
     firstKill: false, flags: {},
     trails: [], decals: [], train: { at: TRAIN.first, on: false, warned: false, dir: 1, y: 0, hit: new Set() },
-    flow: newFlow(), night: null, stop: 0,
+    flow: newFlow(), night: null, stop: 0, park: newPark(1),          // park: see park.js
     size: 1, type: 'duel', rules: MODES.duel, mode: 'demo', over: false, winner: null, shake: 0, hurt: 0, slow: 0, matchId: ++matchCounter,
   });
 }
@@ -83,6 +83,7 @@ function makeHero(defId, team, aiCfg, slot = 0, opts = {}) {
     tape: { f: [], e: [] }, twins: [], twinCd: 0, twinUsed: 0, swaps: 0,          // see twin.js
     mods: [], modPicks: 0, offer: null, flow: newFlow(), boomN: 0, backupAt: -999, trailAt: null, scale: 1,       // see street.js
     casts: 0, steer: null, wish: null, shotAt: -9, gone: false,       // wish: the next basic attack of a real player
+    arts: [], souls: 0, artAt: {}, wares: {}, orbit: 0,               // artifacts, and when the black market sells each thing again (see park.js)
     sum: { hero: 0, build: 0, heal: 0, taken: 0, earned: 0, twin: 0 },
     hitBy: new Map(),   // enemy hero -> time of their last damage to this hero
     nick: opts.nick || '', guest: opts.guest || null, pointer: null,   // for real players: name, and the connection of a friend (see net.js)
@@ -98,14 +99,15 @@ function recomputeStats(h) {
   const b = h.def.base, L = h.level - 1;
   let hp = b.hp + b.hpL * L, mana = b.mana + b.manaL * L, dmg = b.dmg + b.dmgL * L, speed = b.speed;
   let as = 0, sp = 0, armor = 1, leech = 0, crit = 0, critMul = 1.75, cdr = 0, ultCdr = 0, manaRegen = 3 + 0.25 * L, hpRegen = 2 + 0.3 * L;
-  for (const id of h.items) {
-    const s = ITEMS[id].stats;
+  for (const s of [...h.items.map(id => ITEMS[id].stats), ...h.arts.map(id => ARTIFACTS[id].stats || {})]) {
     hp += s.hp || 0; mana += s.mana || 0; dmg += s.dmg || 0; speed += s.speed || 0;
     as += s.as || 0; sp += s.sp || 0; leech += s.leech || 0; crit += s.crit || 0; critMul += s.critMul || 0;
     cdr = Math.max(cdr, s.cdr || 0); ultCdr = Math.max(ultCdr, s.ultCdr || 0);
     manaRegen += s.manaRegen || 0; hpRegen += s.hpRegen || 0;
     if (s.armor) armor *= 1 - s.armor;
   }
+  if (art(h, 'skull')) { dmg += h.souls; sp += h.souls * 0.005; }
+  if (art(h, 'watch')) cdr = 1 - (1 - cdr) * 0.85;
   if (mod(h, 'giant')) hp *= 1.2;
   if (mod(h, 'glass')) hp *= 0.88;
   h.scale = mod(h, 'giant') ? 1.28 : 1; h.r = b.r * (mod(h, 'giant') ? 1.16 : 1);
@@ -138,13 +140,41 @@ function wallBetween(ax, ay, bx, by, pad) {
     }
     if (ok && t1 - t0 > 1e-6) return true;
   }
+  // round walls: how close does the way come to the middle?
+  const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy, lo = Math.min(ax, bx), hi = Math.max(ax, bx), top = Math.min(ay, by), low = Math.max(ay, by);
+  for (const o of ROUNDS) {
+    let r = o.r + pad;
+    if (o.x - r > hi) { if (o.x - 140 > hi) break; continue; }
+    if (o.x + r < lo || o.y - r > low || o.y + r < top) continue;
+    const from = Math.hypot(ax - o.x, ay - o.y); if (from < r) r = Math.max(o.r * 0.6, from - 0.5);          // already very close: only a way deeper into the tree is blocked
+    const k = len2 ? clamp(((o.x - ax) * dx + (o.y - ay) * dy) / len2, 0, 1) : 0, ex = ax + dx * k - o.x, ey = ay + dy * k - o.y;
+    if (ex * ex + ey * ey < r * r) return true;
+  }
   return false;
 }
-const inWall = (x, y, pad) => BLOCKS.some(b => x > b.x - pad && x < b.x + b.w + pad && y > b.y - pad && y < b.y + b.h + pad);
+function inWall(x, y, pad) {
+  for (const b of BLOCKS) if (x > b.x - pad && x < b.x + b.w + pad && y > b.y - pad && y < b.y + b.h + pad) return true;
+  for (const o of ROUNDS) {          // they are sorted from left to right. The biggest one has a radius of less than 100
+    if (o.x < x - 100 - pad) continue;
+    if (o.x > x + 100 + pad) break;
+    const r = o.r + pad, dx = x - o.x, dy = y - o.y; if (dx * dx + dy * dy < r * r) return true;
+  }
+  return false;
+}
 // The closest place where somebody can stand.
 function freeSpot(x, y, pad) {
   x = clamp(x, 40, WORLD_W - 40); y = clamp(y, BAND_TOP, BAND_BOTTOM);
   if (!inWall(x, y, pad)) return { x, y };
+  // out of a tree: straight away from its middle. Two or three times, because trees stand close together
+  let qx = x, qy = y;
+  for (let i = 0; i < 4; i++) {
+    let hit = null, deep = 0;
+    for (const o of ROUNDS) { if (o.x > qx + 100 + pad) break; const d = o.r + pad - Math.hypot(qx - o.x, qy - o.y); if (d > deep) { deep = d; hit = o; } }
+    if (!hit) break;
+    const d = Math.hypot(qx - hit.x, qy - hit.y), ux = d > 0.5 ? (qx - hit.x) / d : 1, uy = d > 0.5 ? (qy - hit.y) / d : 0;
+    qx = hit.x + ux * (hit.r + pad + 0.5); qy = hit.y + uy * (hit.r + pad + 0.5);
+  }
+  if ((qx !== x || qy !== y) && qx > 40 && qx < WORLD_W - 40 && qy >= BAND_TOP && qy <= BAND_BOTTOM && !inWall(qx, qy, pad)) return { x: qx, y: qy };
   let best = null, bd = Infinity;
   for (const b of BLOCKS) {
     if (!(x > b.x - pad && x < b.x + b.w + pad && y > b.y - pad && y < b.y + b.h + pad)) continue;
@@ -154,6 +184,8 @@ function freeSpot(x, y, pad) {
       if (d < bd) { bd = d; best = { x: nx, y: ny }; }
     }
   }
+  // between many trees: look around in growing circles
+  for (let r = 20; !best && r < 700; r += 20) for (let i = 0; i < 20 && !best; i++) { const nx = x + Math.cos(i * TAU / 20) * r, ny = y + Math.sin(i * TAU / 20) * r; if (nx > 40 && nx < WORLD_W - 40 && ny > BAND_TOP && ny < BAND_BOTTOM && !inWall(nx, ny, pad)) best = { x: nx, y: ny }; }
   return best || { x, y: laneY(x) };
 }
 
@@ -163,6 +195,9 @@ for (let gy = 0; gy < GRID_H; gy++) for (let gx = 0; gx < GRID_W; gx++) {
   const x = (gx + 0.5) * CELL, y = (gy + 0.5) * CELL;
   if (y < BAND_TOP || y > BAND_BOTTOM || inWall(x, y, WALK_PAD + 2)) grid[gy * GRID_W + gx] = 1;
 }
+const trailMap = new Uint8Array(GRID_W * GRID_H);          // 1: a trail of the park
+for (let gy = 0; gy < GRID_H; gy++) for (let gx = 0; gx < GRID_W; gx++) if (trailDist((gx + 0.5) * CELL, (gy + 0.5) * CELL) < TRAIL_HALF + 24) trailMap[gy * GRID_W + gx] = 1;
+const onTrail = (x, y) => trailMap[clamp(Math.floor(y / CELL), 0, GRID_H - 1) * GRID_W + clamp(Math.floor(x / CELL), 0, GRID_W - 1)] === 1;
 const navCost = new Float32Array(GRID_W * GRID_H), navFrom = new Int32Array(GRID_W * GRID_H), navSeen = new Uint32Array(GRID_W * GRID_H);
 let navRun = 0;
 function freeCell(x, y) {
@@ -266,7 +301,7 @@ const groundPoint = w => freeSpot(clamp(w.x, 40, WORLD_W - 40), clamp(w.y, BAND_
 // Drones get stronger with time. After 13 minutes they grow fast, so a match always comes to an end.
 const creepGrowth = () => { const m = state.time / 60; return 1 + 0.04 * m + Math.max(0, m - 13) * 0.12; };
 // After 13 minutes buildings also lose their protection step by step.
-const oldWalls = () => 1 + Math.max(0, state.time / 60 - 13) * 0.3;
+const oldWalls = () => 1 + Math.max(0, state.time / 60 - (state.night ? 13 : state.type === 'rush' ? 7 : 10)) * 0.4;
 function makeCreep(type, team, x, y, off, lane = 1) {
   const d = CREEPS[type], mult = creepGrowth(), c = baseUnit('creep', team, x, y, d.r);
   Object.assign(c, {
@@ -309,8 +344,7 @@ function updateEvents(dt) {
     if (c.units.length) { c.units = []; c.at = t + c.respawn; }
     if (t < c.at) continue;
     if (state.heroes.some(h => h.alive && dist(h, c) < 260)) { c.at = t + 2; continue; }   // never on top of a hero
-    if (c.type === 'scrap') c.units = [[-46, 20], [48, 26], [0, -46]].map(([dx, dy]) => makeNeutral('scrap', c.x + dx, c.y + dy, { x: c.x + dx, y: c.y + dy }));
-    else c.units = [makeNeutral('enforcer', c.x, c.y, { x: c.x, y: c.y }), makeNeutral('scrap', c.x - 78, c.y + 26, { x: c.x - 78, y: c.y + 26 })];
+    c.units = CAMP_MOBS[c.type].map(([type, dx, dy]) => makeNeutral(type, c.x + dx, c.y + dy, { x: c.x + dx, y: c.y + dy }));
     for (const u of c.units) u.camp = c;
   }
   // The Warden wakes up at the canal, one time on the south side, one time on the north side.
@@ -325,14 +359,14 @@ function updateEvents(dt) {
   for (let i = state.powers.length - 1; i >= 0; i--) {
     const s = state.powers[i];
     if (s.once && (!s.type || t > s.until)) { state.powers.splice(i, 1); continue; }     // a dropped power-up
-    if (!s.type && t >= s.at) { s.type = pick(Object.keys(POWERS)); s.born = t; fxRing(s.x, s.y, 10, 80, 0.5, POWERS[s.type].color, 6); }
+    if (!s.type && t >= s.at) { s.type = pick(POWER_TYPES); s.born = t; fxRing(s.x, s.y, 10, 80, 0.5, POWERS[s.type].color, 6); }
     if (!s.type) continue;
     const h = state.heroes.find(o => o.alive && dist(o, s) < o.r + 34);
     if (!h) continue;
     const p = POWERS[s.type];
     p.take(h);
     fxRing(s.x, s.y, 20, 130, 0.5, p.color, 8); fxSparks(s.x, s.y, p.color, 18, 320, 5); sfxAt('power', s);
-    forPlayer(h, () => toast(`${p.name}: ${p.text}`, 'good'));
+    if (!p.small) forPlayer(h, () => toast(`${p.name}: ${p.text}`, 'good'));
     s.type = null; s.at = t + POWER_AGAIN;
   }
   const b = state.blackout;
@@ -344,6 +378,7 @@ function updateEvents(dt) {
   if (b.until > 0 && t >= b.until) { b.until = -1; toast('The lights are back. Towers are awake again.'); sfx('powerup'); }
   updateTrain(dt);
   updateTrails();
+  updatePark(dt);
 }
 
 /* =====================================================================
@@ -385,13 +420,14 @@ function moveSpeed(u) {
   let m = 1;
   for (const b of u.buffs) { if (b.slow) m *= 1 - b.slow; if (b.haste) m *= 1 + b.haste; }
   if (u.mods && u.hp < u.maxHp * 0.35 && mod(u, 'adrenaline')) m *= 1.25;
-  if (u.kind === 'hero' && onShortCut(u)) m *= SHORT_CUT;
+  if (u.kind === 'hero') { if (onShortCut(u)) m *= onTrail(u.x, u.y) ? TRAIL_RUN : SHORT_CUT; if (u.arts && art(u, 'fern') && inPark(u.x, u.y)) m *= 1.2; }
+  else if (u.kind === 'creep' && moonUp()) m *= PARK.moon.speed;
   return u.speed * m;
 }
-// Heroes walk slowly in a fight, but run between the roads and at home, so it takes about 2 seconds to change the road.
-const SHORT_CUT = 1.45;
+// Heroes walk slowly in a fight, but run through the park and behind their own towers. So a change of the road takes about 3 seconds.
+const SHORT_CUT = 1.45, TRAIL_RUN = 1.65, RUN_X = TOWER_X - 240;
 const onShortCut = h => state.time - h.lastHeroDamageAt > 1.5 && state.time - h.lastHitHeroAt > 1.5
-  && ((h.team === DAWN ? h.x : WORLD_W - h.x) < BASE_X || offRoad(h.x, h.y));
+  && ((h.team === DAWN ? h.x : WORLD_W - h.x) < RUN_X || offRoad(h.x, h.y));
 const talent = h => h.level >= UNLOCK.talent;         // the special talent of a hero (passive) works from this level
 function attackInterval(u) {
   let as = u.asBonus || 0;
@@ -414,6 +450,7 @@ function dealDamage(src, tgt, amount, type, crit) {
   let dmg = amount;
   if (src) for (const b of src.buffs) if (b.power) dmg *= 1 + b.power;
   if (!isSoft(tgt)) dmg *= oldWalls();
+  if (src && src.kind === 'creep' && moonUp()) dmg *= PARK.moon.dmg;
   if (byHero && actor.def.id === 'blade' && talent(actor) && tgt.kind === 'hero' && tgt.hp < tgt.maxHp * 0.4) dmg *= 1.2;
   if (tgt.kind === 'hero' && type !== 'true') dmg *= tgt.armorMul;
   if (byHero && mod(actor, 'glass')) dmg *= 1.22;
@@ -458,6 +495,7 @@ function dealDamage(src, tgt, amount, type, crit) {
     const color = tgt === q ? '#ff6b7d' : crit ? '#ffcf5a' : type === 'spell' ? '#a8e4dc' : type === 'dot' ? '#ff9d5c' : type === 'proc' ? '#d8c8a8' : '#fff8ea';
     damageText(tgt.id, tgt.x, tgt.y - tgt.r - 14, full, type, color, !!crit);
   });
+  if (tgt.kind === 'hero' && tgt.hp > 0) hollowMask(tgt);
   if (tgt.hp <= 0) {
     if (tgt.kind === 'hero' && has(tgt, 'second') && state.time - tgt.secondAt > 120) {
       tgt.secondAt = state.time; tgt.hp = tgt.maxHp * 0.3;
@@ -532,11 +570,12 @@ function killUnit(u, src) {
   if (u.kind === 'creep' || u.kind === 'neutral' || u.kind === 'turret') {
     if (u.kind === 'turret') { if (killer) earn(killer, 10); return; }
     if (killer) {
-      const g = Math.round(u.gold * goldMul(killer) * (1 + FLOW_GOLD * killer.flow.rank));
+      const g = Math.round(u.gold * goldMul(killer) * (1 + FLOW_GOLD * killer.flow.rank) * (art(killer, 'dime') ? 1.25 : 1) * (u.kind === 'creep' && moonUp() ? PARK.moon.gold : 1));
       earn(killer, g); killer.lastHits++;
       if (isPerson(killer)) flowLastHit(killer);
       forPlayer(killer, () => { addText(u.x, u.y - 34, '+' + Math.round(g * (state.rules.gold || 1)), '#f0c860', 22 + Math.min(12, killer.flow.chain)); fxCoins(u); if (killer.lastHits >= 80) setFlag('farm'); });
       if (killer.mods.length) modLastHit(killer, u);
+      artLastHit(killer);
       if (state.night) state.night.kills++;
       for (const h of state.heroes) {
         if (h === killer || h.team !== killer.team || !h.alive || dist(h, u) >= SHARE_RANGE) continue;
@@ -544,6 +583,7 @@ function killUnit(u, src) {
         earn(h, part);
         forPlayer(h, () => addText(u.x, u.y - 34, '+' + part, '#d9bd62', 17));
       }
+      campPrize(u, killer);
       if (u.type === 'enforcer') {
         gainStar(killer);
         for (const h of state.heroes) if (h.alive && h.team === killer.team && dist(h, u) < SHARE_RANGE) {
@@ -553,6 +593,7 @@ function killUnit(u, src) {
         }
       }
     }
+    if (u.roam) roamerDown(u, killer);
     const near = state.heroes.filter(h => h.alive && (h === killer || dist(h, u) < SHARE_RANGE) && (u.team === ROGUE ? killer && h.team === killer.team : h.team !== u.team));
     for (const h of near) {
       grantXp(h, u.xp * state.rules.xpShare[near.length - 1] * (h === killer ? 1 : NEAR_XP));
@@ -573,6 +614,7 @@ function killUnit(u, src) {
     u.deaths++; quip(u, 'fall');
     u.respawn = (5 + 1.7 * u.level) * (state.night ? 0.6 : 1);
     if (u.oneLife) u.gone = true;
+    if (art(u, 'feather')) phoenix(u);
     u.tape.f.length = u.tape.e.length = 0; u.steer = null;
     for (const t of u.twins) if (t.alive) { t.alive = false; twinGone(t); }
     u.attackTarget = null; u.moveTarget = null; u.amove = null; u.dash = null; u.recall = null; u.nav = null; u.hidden = false;
@@ -679,6 +721,7 @@ function rewardHeroKill(u, killer) {
       if (i === 0) h.kills++; else h.assists++;
       if (mod(h, 'shell')) { addBuff(h, { id: 'shell', dur: 6, shield: h.maxHp * 0.22 }); fxRing(h.x, h.y, 90, 40, 0.4, '#f1e6cc', 6); }
       gainStar(h); gainLove(h);
+      if (art(h, 'chalice') && h.alive) { heal(h, h.maxHp * 0.35, false, h); fxRing(h.x, h.y, 90, 30, 0.5, '#ff4a5e', 6); }
       if (isPerson(h)) { addFlow(h, i === 0 ? 38 : 22); h.twinCd = i === 0 ? 0 : Math.max(0, h.twinCd - 10); }
       grantXp(h, xp);
     });
@@ -750,7 +793,7 @@ function clampAim(h, ax, ay, range) {
   return { x: h.x + d.x * len, y: h.y + d.y * len };
 }
 const cooldownOf = (h, ab) => ab.cd * (state.rules.cd || 1) * (1 - h.cdr) * (ab.ult ? 1 - h.ultCdr : mod(h, 'quick') ? 0.8 : 1);
-const gadgetCdOf = h => GADGETS[h.gadget].cd * (state.rules.cd || 1);
+const gadgetCdOf = h => GADGETS[h.gadget].cd * (state.rules.cd || 1) * (art(h, 'watch') ? 0.85 : 1);
 function canCast(h, i) {
   const ab = h.def.abilities[i];
   return h.alive && !stunned(h) && !h.dash && h.level >= ab.unlock && h.cds[i] <= 0 && h.mana >= ab.mana;
@@ -1179,6 +1222,7 @@ function updateHero(h, dt) {
   h.atkTimer -= dt;
   h.swing = Math.max(0, h.swing - dt);
   heroPassives(h, dt);
+  if (h.arts.length) artTick(h, dt);
   fountainBurn(h, dt);
   if (!h.alive) return;
 
@@ -1312,10 +1356,11 @@ function alertCamp(u, by) {
 function updateNeutral(u, dt) {
   u.atkTimer -= dt; u.swing = Math.max(0, u.swing - dt);
   if (stunned(u)) { walkInLove(u, dt); return; }
+  if (u.roam) { updateRoamer(u, dt); return; }
   const boss = u.kind === 'boss', leash = boss ? 480 : 380;
   if (u.going) {
     u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.25 * dt);
-    if (stepToward(u, u.home.x, u.home.y, dt, 4)) { u.going = false; u.angry = null; }
+    if (walkTo(u, u.home.x, u.home.y, dt, 4)) { u.going = false; u.angry = null; if (u.stray) u.alive = false; }
     return;
   }
   if (!u.angry) { if (boss && u.hp < u.maxHp && state.time - u.lastDamagedAt > 6) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.05 * dt); return; }
@@ -1392,6 +1437,7 @@ function updateProjectiles(dt) {
         const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy), step = p.speed * dt;
         if (d <= step + t.r * 0.6) {
           dealDamage(p.src, t, p.dmg, 'attack', p.crit);
+          if (p.src.type === 'widow' && t.kind === 'hero') addBuff(t, { id: 'slow', dur: 1.2, slow: 0.3 });          // sticky threads
           if (p.src.kind === 'hero' && !p.bounce) attackLanded(p.src, t, p.extra);
           fxSparks(t.x, t.y, p.color, p.big ? 10 : p.crit ? 9 : 3, p.crit ? 300 : 170, 4);
           if (p.big) fxRing(t.x, t.y, 6, 46, 0.22, p.color, 5);
@@ -1437,6 +1483,7 @@ function updateAoes(dt) {
       fxRing(a.x, a.y, a.r * 0.3, a.r, 0.4, col, 8);
       if (a.style === 'rockets') { for (let k = 0; k < (a.big ? 6 : 2); k++) { const q = rand(0, TAU), d = rand(0, a.r * 0.75); fxExplode(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, a.big ? 60 : 44, col); } }
       else fxSparks(a.x, a.y, col, a.big ? 34 : 16, a.r * 2.2, 7);
+      if (a.dust) drop(a.x, a.y, 'star', 16);
       if (a.style === 'release') { for (let k = 0; k < 6; k++) { const q = k * TAU / 6, d = a.r * 0.6; fxExplode(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, 54, k % 2 ? '#f4ead0' : '#ff9f86'); } addText(a.x, a.y - 30, 'Out now!', '#ffe3ea', 52, true); }
       if (a.style === 'wink') state.fx.push({ type: 'hearts', x: a.x, y: a.y, r: a.r, life: 1.2, t: 0, seed: Math.floor(rand(0, 999)) });
       if (a.style === 'hammer') { state.fx.push({ type: 'hammer', x: a.x, y: a.y, r: a.r * 0.4, life: 1.6, t: 0 }); state.fx.push({ type: 'hearts', x: a.x, y: a.y, r: a.r, life: 1.5, t: 0, seed: Math.floor(rand(0, 999)) }); fxCrack(a.x, a.y, a.r * 0.8); addText(a.x, a.y - a.r * 0.7, 'Bonk!', '#ffe3ea', 56, true); sfxAt('bonk', a); }
@@ -1498,7 +1545,7 @@ function resolveCollisions() {
   const mob = [];
   for (const u of state.units) if (u.alive && isSoft(u) && u.kind !== 'twin') mob.push(u);
   mob.sort((a, b) => a.x - b.x);
-  const weight = u => (u.kind === 'boss' || u.kind === 'turret' ? 60 : u.type === 'warden' ? 20 : u.kind === 'hero' ? 3 : u.type === 'enforcer' ? 4 : 1);
+  const weight = u => (u.kind === 'boss' || u.kind === 'turret' ? 60 : u.type === 'warden' || u.roam ? 20 : u.kind === 'hero' ? 3 : u.type === 'enforcer' || u.type === 'widow' ? 4 : 1);
   for (let i = 0; i < mob.length; i++) {
     const a = mob[i];
     if (a.dash) continue;
@@ -1539,6 +1586,15 @@ function resolveCollisions() {
       if (d >= pad) continue;
       if (d < 0.01) { const p = freeSpot(u.x, u.y, pad); u.x = p.x; u.y = p.y; }
       else { u.x = cx + dx / d * pad; u.y = cy + dy / d * pad; }
+    }
+    if (!u.dash && u.x > PARK_X - 40 && u.x < WORLD_W - PARK_X + 40) for (const o of ROUNDS) {          // trees
+      if (o.x < u.x - 130) continue;
+      if (o.x > u.x + 130) break;
+      const min = o.r + Math.min(u.r, 30) * 0.8, dx = u.x - o.x, dy = u.y - o.y;
+      if (dy > min || dy < -min) continue;
+      const d = Math.hypot(dx, dy); if (d >= min) continue;
+      if (d < 0.01) { u.x += min; continue; }
+      u.x = o.x + dx / d * min; u.y = o.y + dy / d * min;
     }
     u.x = clamp(u.x, 40, WORLD_W - 40);
     u.y = clamp(u.y, BAND_TOP, BAND_BOTTOM);
@@ -1665,6 +1721,7 @@ function newMatch(mode, opts = {}) {
   const type = MODES[opts.type] ? opts.type : 'team', rules = MODES[type], size = opts.crew ? placesIn(type) : rules.size;
   resetState();
   state.mode = mode; state.type = type; state.diff = opts.diff || 'normal'; state.size = size; state.rules = rules;
+  state.park = newPark(rules.park || 1, !!rules.night);
   if (rules.bossFirst) state.bossAt = rules.bossFirst;
   if (rules.trainFirst) state.train.at = rules.trainFirst;
   if (rules.darkFirst) state.blackout.at = rules.darkFirst;

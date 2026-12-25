@@ -117,7 +117,7 @@ function drawMachine(c) {
     shape([r * 0.46, -r * 0.5, r * 0.2, -r * 0.98, -r * 0.4, -r, -r * 0.72, -r * 0.55, -r * 0.78, 0, -r * 0.72, r * 0.55, -r * 0.4, r, r * 0.2, r * 0.98, r * 0.46, r * 0.5], clay, INK, 3.5); ctx.strokeStyle = 'rgba(40,22,10,.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-r * 0.6, -r * 0.6); ctx.lineTo(-r * 0.2, -r * 0.36); ctx.lineTo(-r * 0.34, -r * 0.1); ctx.moveTo(-r * 0.5, r * 0.7); ctx.lineTo(-r * 0.12, r * 0.44); ctx.stroke();
     ctx.strokeStyle = eye; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; for (const [i, q] of [-0.42, 0, 0.42].entries()) rune(ctx, -r * 0.36, q * r, r * 0.17, c.id + i, Math.PI / 2);
     disc(r * 0.24, 0, r * 0.42, INK); disc(r * 0.24, 0, r * 0.35, dark); eyes(r * 0.42, r * 0.14, 3);
-  }
+  } else drawBeast(c, type, r, time, white, eye, eyes, step);          // see forest.js
   ctx.restore();
   glow(px(c.x + Math.cos(c.facing) * r * 0.5, z), py(c.y + Math.sin(c.facing) * r * 0.5, z), r * (type === 'ranged' ? 1.5 : 0.95), eye, type === 'ranged' ? 0.6 : 0.4);
   if (stunned(c)) drawStun(c);
@@ -488,6 +488,7 @@ function drawHero(h) {
 function drawPowers() {
   const time = clock();
   for (const s of state.powers) {
+    if (s.type && drawSmallThing(s, time)) continue;
     ctx.strokeStyle = 'rgba(236,228,209,.35)'; ctx.lineWidth = 2; ctx.setLineDash([8, 8]); circle(s.x, s.y, 34); ctx.stroke(); ctx.setLineDash([]);
     if (!s.type) continue;
     const p = POWERS[s.type], z = 34 + Math.sin(time * 2.6) * 7, x = px(s.x, z), y = py(s.y, z);
@@ -515,6 +516,7 @@ function drawProjectiles() {
       glow(p.x, p.y, 32, p.color, 0.6);
       continue;
     }
+    if (p.look === 'raven') { drawRaven(p.x, p.y, p.a || 0, clock() * 20); glow(p.x, p.y, 26, p.color, 0.35); continue; }
     if (bullet(p)) {
       const a = p.a || 0, l = p.big ? 60 : p.look === 'archer' ? 46 : p.look === 'hero' ? 30 : 26, w = p.big ? 9 : p.crit ? 7 : 4, x1 = p.x - Math.cos(a) * l, y1 = p.y - Math.sin(a) * l;
       ctx.globalCompositeOperation = 'lighter'; line(x1, y1, p.x, p.y, rgba(p.color, 0.35), w * 2.6); line(lerp(x1, p.x, 0.3), lerp(y1, p.y, 0.3), p.x, p.y, p.color, w); line(lerp(x1, p.x, 0.6), lerp(y1, p.y, 0.6), p.x, p.y, '#ffffff', w * 0.5); ctx.globalCompositeOperation = 'source-over';
@@ -559,6 +561,7 @@ function drawAoes() {
     ctx.lineWidth = 2.4; ctx.lineCap = 'round'; const n = 10; for (let i = 0; i < n * k; i++) { const q = i * TAU / n + time * 0.25; rune(ctx, a.x + Math.cos(q) * a.r * 0.91, a.y + Math.sin(q) * a.r * 0.91, a.r * 0.055 + 2, a.id * 3 + i, q + Math.PI / 2); }
     ctx.beginPath(); for (let i = 0; i <= 5; i++) { const q = i * 2 * TAU / 5 - time * 0.2; ctx[i ? 'lineTo' : 'moveTo'](a.x + Math.cos(q) * a.r * 0.82, a.y + Math.sin(q) * a.r * 0.82); } ctx.strokeStyle = `rgba(${c},.4)`; ctx.stroke();
     if (a.style === 'rockets') { const R = seeded(a.id), n = a.big ? 6 : 1; for (let i = 0; i < n; i++) { const q = R() * TAU, d = n === 1 ? 0 : R() * a.r * 0.75, x = a.x + Math.cos(q) * d, y = a.y + Math.sin(q) * d, z = (1 - k) * 900; ctx.globalCompositeOperation = 'lighter'; line(px(x, z + 130), py(y, z + 130), px(x, z), py(y, z), '#ffb070', 6); glow(px(x, z), py(y, z), 40, '#ff8a3d', 1); } }
+    if (a.style === 'star') drawFallingStar(a, k);
     if (a.style === 'wink') { ctx.globalCompositeOperation = 'source-over'; for (let i = 0; i < 9; i++) { const q = i * TAU / 9 + time * 0.9, d = a.r * (0.95 - 0.5 * k); ctx.globalAlpha = 0.35 + 0.6 * k; drawHeart(a.x + Math.cos(q) * d, a.y + Math.sin(q) * d, 8 + 6 * k, i % 2 ? '#ff8fa4' : '#ff4d67', 2); } ctx.globalAlpha = 1; drawHeart(a.x, a.y, a.r * 0.32 * k * (1 + Math.sin(time * 16) * 0.07), 'rgba(255,77,103,.6)'); }
     if (a.style === 'hammer') {           // the hammer turns in the air and hits with its head
       const z = (1 - k) * (1 - k) * 640, R = a.r * 0.4; ctx.globalCompositeOperation = 'source-over'; shadow(a.x + 8, a.y + R * 0.5, R * (0.35 + 0.7 * k), R * (0.2 + 0.3 * k), 0.2 + 0.3 * k);
@@ -721,11 +724,12 @@ function drawBars(u) {
     if (u.hp < u.maxHp) bar(u.x - 32, y + 4, 64, 5, u, col);
     ctx.font = `600 14px ${FONT}`; const text = mine ? 'Twin' : `${nameOf(u.owner)}'s Twin`; ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(text, u.x + 1, y - 1); ctx.fillStyle = TEAM[u.team].light; ctx.fillText(text, u.x, y - 2);
   } else if (u.kind === 'creep' || u.kind === 'neutral' || u.kind === 'turret') {
-    if (u.kind === 'neutral' && !u.angry && u.hp >= u.maxHp) return;
+    const known = u.type === 'warden' || u.type === 'rider' || u.type === 'truck';          // the big ones have a name
+    if (u.kind === 'neutral' && !known && !u.angry && u.hp >= u.maxHp) return;
     // Pale yellow bar: the player can finish this ghoul with one attack.
-    const oneHit = p && p.alive && u.team !== p.team && u.hp <= p.dmg, w = u.type === 'warden' ? 130 : u.type === 'enforcer' ? 64 : 40;
-    bar(u.x - w / 2, u.y - u.r - (u.type === 'warden' ? 60 : 16), w, u.type === 'warden' ? 9 : 5, u, oneHit ? HP.oneHit : col);
-    if (u.type === 'warden') { ctx.font = `700 16px ${FONT}`; ctx.fillStyle = TEAM[u.team].light; ctx.fillText('Warden', u.x, u.y - u.r - 68); }
+    const oneHit = p && p.alive && u.team !== p.team && u.hp <= p.dmg, w = known ? 130 : u.type === 'enforcer' || u.type === 'widow' ? 64 : 40;
+    bar(u.x - w / 2, u.y - u.r - (u.type === 'warden' ? 60 : known ? 34 : 16), w, known ? 9 : 5, u, oneHit ? HP.oneHit : col);
+    if (known) { ctx.font = `700 16px ${FONT}`; ctx.fillStyle = TEAM[u.team].light; ctx.fillText(u.type === 'warden' ? 'Warden' : NEUTRALS[u.type].name, u.x, u.y - u.r - (u.type === 'warden' ? 68 : 42)); }
   } else if (u.kind === 'boss') {
     bar(u.x - 95, u.y - u.r - 74, 190, 12, u, u.angry ? '#ff5b3d' : HP.rogue, 500);
     ctx.font = `700 18px ${FONT_BIG}`; ctx.fillStyle = '#d2f2d0'; ctx.fillText('The Warden', u.x, u.y - u.r - 84);
@@ -763,6 +767,7 @@ function render(dt) {
 
   drawGround(x0, x1);
   drawWet();
+  drawParkFloor(x0, x1);
   drawDecals(x0, x1);
   drawFx(true);
   const seen = state.units.filter(u => u.x > x0 - 140 && u.x < x1 + 140 && (u.kind === 'beacon' || (u.y > top && u.y < bottom))).sort((a, b) => a.y - b.y);
@@ -777,6 +782,7 @@ function render(dt) {
   for (const u of seen) if (u.kind === 'twin') pushed(u, drawTwin);
   drawAoes();
   drawPowers();
+  drawParkThings(x0, x1);
   for (const u of seen) if (u.kind === 'tower') drawTower(u); else if (u.kind === 'beacon') drawBeacon(u);
   drawProjectiles();
   drawFx(false);
@@ -784,11 +790,14 @@ function render(dt) {
   drawTrain();
   drawFog(x0, x1);
   drawSteam(x0, x1);
+  drawForest(x0, x1, top, bottom);
   drawLamps(x0, x1);
   drawBuildings(x0, x1);
   drawBoards(x0, x1);
   drawSerpent(x0, x1);
+  drawParade(x0, x1);
   drawTraffic(x0, x1);
+  drawParkAir(x0, x1);
   drawJets();
   drawRain();
   drawOverlays();

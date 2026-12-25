@@ -132,6 +132,12 @@ const SFX = {
   mod: () => { [294, 349, 440, 554].forEach(f => brass(f, 0.7, 0.07)); vibes(1175, 0.9, 0.1, 0.1); },
   offer: () => { tone(440, 0.9, 'sine', 0.16, 880, 0, { attack: 0.25, wet: 0.9 }); tone(446, 0.9, 'sine', 0.12, 874, 0.04, { attack: 0.25, wet: 0.9 }); bell(220, 1.4, 0.1, 0.1); },
   myKill: () => { boomSound(1.1); if (audio.duck) { const t = audio.ctx.currentTime; audio.duck.gain.cancelScheduledValues(t); audio.duck.gain.setValueAtTime(0.08, t); audio.duck.gain.linearRampToValueAtTime(1, t + 1.1); } [294, 349, 440, 587, 698].forEach((f, i) => brass(f, 0.75, 0.1, 0.05 + i * 0.03)); },
+  // the park: a very big old bell, a horse, a dog in the night, a small jazz band, and an old lid
+  toll: () => { bell(147, 2.6, 0.3); hiss(0.05, 0.2, 2400, 900); },
+  gallop: () => { for (let i = 0; i < 4; i++) for (const [d, v] of [[0, 0.4], [0.09, 0.3], [0.17, 0.42]]) { tone(130, 0.08, 'sine', v, 55, i * 0.34 + d); hiss(0.05, v * 0.5, 900, 300, i * 0.34 + d, { type: 'lowpass' }); } tone(700, 0.7, 'sawtooth', 0.06, 380, 0.2, { lp: 1900, attack: 0.08, wet: 0.7 }); },
+  howl: () => { for (const [f, d] of [[1, 0], [1.26, 0.35]]) { tone(230 * f, 0.6, 'triangle', 0.17, 470 * f, d, { attack: 0.2, wet: 0.9 }); tone(470 * f, 1.3, 'triangle', 0.17, 300 * f, d + 0.5, { attack: 0.1, wet: 0.9 }); } },
+  parade: () => { [[62, 0], [65, 0.2], [69, 0.4], [68, 0.6], [69, 0.7], [74, 1], [69, 1.3], [65, 1.5]].forEach(([n, d]) => { brass(hz(n), 0.26, 0.13, d); brass(hz(n - 5), 0.24, 0.07, d); }); for (let i = 0; i < 9; i++) { hiss(0.05, i % 2 ? 0.3 : 0.12, 5200, 2600, i * 0.2); if (!(i % 2)) tone(82, 0.14, 'sine', 0.4, 45, i * 0.2); } },
+  coffin: () => { tone(210, 0.6, 'sawtooth', 0.09, 340, 0, { lp: 900, attack: 0.1, wet: 0.4 }); hiss(0.2, 0.4, 700, 200, 0.55, { type: 'lowpass' }); [2093, 2637, 3136, 2637, 3520].forEach((f, i) => tone(f, 0.2, 'sine', 0.08, null, 0.6 + i * 0.07, { wet: 0.3 })); },
   honk: () => { for (const d of [0, 0.17]) { tone(392, 0.15, 'square', 0.13, null, d, { lp: 2200 }); tone(494, 0.15, 'square', 0.13, null, d, { lp: 2200 }); } hiss(0.35, 0.26, 500, 1900, 0, { wet: 0.2 }); },
   soda: () => { hiss(0.05, 0.4, 3200, 6000); hiss(0.5, 0.2, 7000, 4000, 0.06); tone(330, 0.14, 'triangle', 0.16, 660, 0.12); tone(440, 0.16, 'triangle', 0.16, 880, 0.24); },
   splat: () => { hiss(0.2, 0.5, 900, 160, 0, { type: 'lowpass', wet: 0.2 }); tone(210, 0.16, 'sine', 0.45, 60); tone(700, 0.07, 'triangle', 0.1, 240, 0.03); },

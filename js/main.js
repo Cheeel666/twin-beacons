@@ -74,7 +74,7 @@ function showEnd() {
   const f = state.flags, checks = {
     first: won, clean: won && p.deaths === 0, hard: won && (state.diff === 'hard' || state.diff === 'chrome'), team: won && state.size > 1, fast: won && state.time < 480,
     triple: f.triple, warden: f.warden, dark: f.dark, farm: f.farm || p.lastHits >= 80, everyone: HERO_IDS.every(id => career.heroWins[id]),
-    twin: f.twin, gap: f.gap, unreal: f.unreal, dodge: f.dodge, night10: !!night && night.wave >= 10, night20: !!night && night.wave >= 20,
+    twin: f.twin, gap: f.gap, unreal: f.unreal, dodge: f.dodge, truck: f.truck, rider: f.rider, altar: f.altar, coffin: f.coffin, artifact: f.artifact || p.arts.length >= ART_SLOTS, night10: !!night && night.wave >= 10, night20: !!night && night.wave >= 20,
   };
   for (const id in ACHIEVEMENTS) if (checks[id] && !career.ach[id]) { career.ach[id] = 1; got.push(id); }
   // reputation

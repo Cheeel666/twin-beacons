@@ -93,7 +93,7 @@ Here your basic attacks follow the enemy, also a hero. A hero who stands still a
 |---|---|
 | 1 2 3 | Sign a pact |
 | B | Go home (stand still for 4 seconds) |
-| P | Open or close the shop |
+| P | Open or close the shop, at home or in the park |
 | Tab | Hold to see the score table |
 | Mouse wheel | Move the camera closer or farther |
 | M | Sound on or off |
@@ -134,20 +134,48 @@ The screen shows only what is open, and the next button that comes.
 ## What happens in a match
 
 - **Three roads** run side by side, with a tower of each team on every road. Break one road tower, and you can attack the last tower and then the Beacon.
-- **Short cuts.** Between the houses you can change the road in a few seconds. Heroes run faster there when they are not fighting.
+- **The Old Park** is the big forest between the roads. Trails go through it, so you can change the road quickly. Heroes run much faster on the trails when they are not fighting. Trees stop walking and shots. When you stand under a tree, its leaves become glassy.
 - **Ghouls** walk down every road for both teams. The last hit on a ghoul gives you dollars. At the start this is worth much more than fights with heroes.
 - **Your Twin** is ready again after about 26 seconds. Last hits, kills and Swing make it faster. The small film strip above the keys shows what the Twin will do.
 - **Pacts.** At levels 9, 12, 15 and 18 you choose one of three pacts. There are 23, for example attacks that jump to a second enemy, a line of cold fire behind you, or two Twins. The game almost stops while you choose.
 - **Swing** is your combo meter. Last hits, hits on heroes and close calls fill it. It has four steps: Warm, Hot, On fire and Possessed. Each step gives 10% more dollars from ghouls, and the city lights and the music get stronger.
 - **The Night Express** is a ghost train that crosses the middle of all three roads. It comes at 4:30 and then about every minute. The bells ring before it. It destroys ghouls and hurts heroes, so stay off the track, or stun an enemy on it.
-- **Gargoyles and Golems** stand in ritual circles between the houses from 2:00. Destroy them for dollars. Golems also make you stronger for 75 seconds.
+- **Gargoyles and Golems** stand in ritual circles in the park from 2:00. Destroy them for dollars. Golems also make you stronger for 75 seconds. Black Hounds make you faster, and the Widow (a very big spider) gives you a coat of silk, a shield.
 - **Power-ups** appear on the canal from 3:00: speed, damage, healing or a shield.
 - **The Warden** wakes up at 7:00. Defeat this big beast of bone and iron, and it walks down a road and breaks towers for your team. A new one wakes up 3:30 after the last one falls.
 - **Blackout.** At 9:00, and then every 3:30, all towers fall asleep for 14 seconds. This is a good time to attack.
 
+### More things in the park
+
+They come one after another, so the first minutes stay calm. Later many of them happen at the same time. The list under the map shows what happens now, and an arrow shows where.
+
+| First time | What | Why go there |
+|---|---|---|
+| 2:00 | **Money coffin** comes out of the ground | Stand next to it to open it. Sometimes it is not empty |
+| 3:20 | **Madame Zora** opens her blue wagon | She sells artifacts |
+| 4:10 | **Altars** wake up | Stand on one to light it. Your team gets more damage and dollars |
+| 5:00 | **The Blind Tiger**, a secret bar, opens | The black market |
+| 5:45 | **Bank truck** drives down a road | Break it open and take the money |
+| 6:40 | **The Headless Horseman** rides around the park | Your whole team gets faster and stronger |
+| 7:20 | **The Midnight Parade** walks down a road, with a giant cat balloon | It heals everybody near it |
+| 8:10 | **The Night Peddler** | Three artifacts, very cheap. He leaves soon |
+| 8:55 | **Blood moon** | Ghouls are faster and stronger, but their dollars count double |
+| 9:50 | **Falling stars** | Run out of the circles, then collect the star dust |
+
+In Rush everything comes two times sooner. In the Night Shift there are no altars, no truck, no Horseman and no parade.
+
+## Shops in the park
+
+Every shop is on the map two times, one time on each side. Walk into its circle and press P (or tap **Shop**).
+
+- **Madame Zora sells 12 artifacts.** An artifact changes how you play: blue fires fly around you, a raven attacks for you, a star falls on your enemy, or you explode when you fall. You have two pockets for artifacts, next to your items. You can sell an artifact for half of its price.
+- **The Blind Tiger is the black market.** Things there work at once: soup that heals you, gin that makes you strong, a powder that makes you invisible, a gang of three ghouls with guns, dynamite under the enemy ghouls, or masons who repair your tower.
+
+Computer heroes go shopping there too.
+
 ## Items
 
-- You have 6 item slots. You can buy at home, or while you wait to come back after a defeat.
+- You have 6 item slots. You can buy parts and upgrades at home, or while you wait to come back after a defeat.
 - There are 9 simple parts and 12 upgrades. Two parts make one upgrade. If you already own a part, the upgrade costs less.
 - Each upgrade has a special effect.
 - Click an item in your bar to sell it for 60% of its price.
@@ -157,11 +185,11 @@ The screen shows only what is open, and the next button that comes.
 - **1v1.** You against one enemy hero.
 - **3v3.** You and two computer teammates against three enemy heroes. A kill gives 85 dollars at level 1 and 15 more for each level of the enemy. Helping gives half of that. A match takes about 13 minutes.
 - **5v5.** You and four computer teammates against five enemy heroes. Big team fights on three roads, about 11 minutes. The buildings and the Warden are much stronger than in 3v3.
-- **Rush.** A fast 3v3, about 8 minutes. You reach new levels twice as fast, abilities are ready much sooner, and you get more pacts.
+- **Rush.** A fast 3v3, about 9 minutes. You reach new levels twice as fast, abilities are ready much sooner, and you get more pacts.
 - **Night Shift.** You alone, or a team of three, against wave after wave of monsters. How long can your Beacon stand? A team meets twice as many monsters, and they are stronger. The game saves your best wave, alone and with friends.
 - Enemy skill: Easy, Normal, Hard or Nightmare. New to this kind of game? Start on Easy.
 
-After each match you get a grade and reputation points. Reputation opens new outfits. There are also 16 achievements. Your progress is saved in your browser.
+After each match you get a grade and reputation points. Reputation opens new outfits. There are also 21 achievements. Your progress is saved in your browser.
 
 ## Tips
 
@@ -183,6 +211,7 @@ Plain JavaScript, no build step and no libraries. The files load in this order:
 | `js/game.js` | The rules: movement, damage, ghouls, towers, Warden, blackout |
 | `js/twin.js` | The Twin: it remembers the last seconds and plays them again |
 | `js/street.js` | Pacts, Swing, the Night Express and the Night Shift |
+| `js/park.js` | The Old Park: artifacts, shops, altars and the things that happen there |
 | `js/bots.js` | How computer heroes think |
 | `js/orders.js` | Everything a real player can tell their hero to do |
 | `js/audio.js` | Settings, sound effects, announcer voice and jazz music (made in code, no sound files) |
@@ -190,6 +219,7 @@ Plain JavaScript, no build step and no libraries. The files load in this order:
 | `js/world.js` | The city: ground, buildings, signs, gas light, rain, fog |
 | `js/units.js` | Heroes, ghouls, towers, effects, health bars |
 | `js/juice.js` | Extra effects: the Twin's look, the train, wet streets, roof posters, storm light |
+| `js/forest.js` | The look of the park: trees, trails, shops, new monsters, the parade, the blood moon |
 | `js/portraits.js` | Hero portraits and icons |
 | `js/ui.js` | Menu, shop, score table, controls: keyboard, mouse, right click and joysticks |
 | `js/relay.js` | The connection to a friend: direct and over message servers, lost messages, changing the way |

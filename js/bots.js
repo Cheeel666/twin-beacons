@@ -385,6 +385,9 @@ function aiThink(h) {
     if (s) { h.attackTarget = null; h.moveTarget = { x: s.x, y: s.y }; return; }
   }
 
+  // Something in the park: money, an altar, a shop.
+  if (aiPark(h, calm, hpPct)) { aiCastAtHero(h, foe, dFoe, false); return; }
+
   // 5. Farm drones and poke the enemy hero.
   aiCastAtHero(h, foe, dFoe, false);
   let best = null, bs = -Infinity;
@@ -418,7 +421,7 @@ function aiThink(h) {
     const busy = o => o !== h && o.team === h.team && o.alive && o.ai && o.ai.camp;
     let c = ai.camp && ai.camp.units.some(u => u.alive) ? ai.camp : null;
     if (!c && !state.heroes.some(busy)) {
-      c = state.camps.filter(k => k.team === h.team && k.units.some(u => u.alive) && dist(h, k) < 1100 && !state.heroes.some(p => isPerson(p) && p.team === h.team && dist(p, k) < 700))
+      c = state.camps.filter(k => k.team === h.team && k.units.some(u => u.alive) && dist(h, k) < (oldWalls() > 1 ? 550 : 1250) && !state.heroes.some(p => isPerson(p) && p.team === h.team && dist(p, k) < 700))
         .sort((a, b) => dist(h, a) - dist(h, b))[0] || null;
     }
     ai.camp = c;

@@ -15,7 +15,7 @@ function updateJuice(dt) {
   cityHeat += (want - cityHeat) * Math.min(1, dt * 2);
   rushLevel += ((state.slow > 0 && !reducedMotion ? 0.8 : 0) - rushLevel) * Math.min(1, dt * 12);
   cam.punch *= Math.exp(-dt * 6); cam.kx *= Math.exp(-dt * 13); cam.ky *= Math.exp(-dt * 13);
-  updateStorm(dt);
+  updateStorm(dt); updateRedMoon(dt);
   if (stands()) return;
   if (state.train.on && Math.abs(cam.x - MID_X) < 1100) state.shake = Math.max(state.shake, 0.3);
   for (const h of state.heroes) if (h.alive && h.moving && !h.hidden && h.walk - (h.stepAt || 0) > 46) { h.stepAt = h.walk; state.fx.push({ type: 'ripple', x: h.x, y: h.y, life: 0.5, t: 0 }); }     // steps on the wet street
@@ -34,7 +34,8 @@ function updateStorm(dt) {
 }
 function extraLights(spot) {
   const t = clock();
-  for (let i = 0; i < 3; i++) spot(MID_X + Math.sin(t * 0.11 + i * 2.1) * (1500 + i * 500), LANE_MID_Y + Math.sin(t * 0.17 + i * 1.7) * 480, 300, '#e6dcc0', 0.3 * power);
+  for (let i = 0; i < 3; i++) spot(MID_X + Math.sin(t * 0.11 + i * 2.1) * (1500 + i * 500), LANE_MID_Y + Math.sin(t * 0.17 + i * 1.7) * 900, 300, '#e6dcc0', 0.3 * power);
+  parkSpots(spot);
   for (const s of state.trails) if (((s.x / 34) | 0) % 2) spot(s.x, s.y, 130, s.h.look.accent, 0.5 * clamp(s.until - state.time, 0, 1));
   const r = state.train;
   if (r.on) for (let i = -1; i < 6; i++) { const y = r.y - r.dir * i * 260; spot(trackX(y), y, i < 0 ? 430 : 260, i < 0 ? '#eafff0' : '#9fe0bc', i < 0 ? 0.55 : 0.3); }
@@ -152,7 +153,7 @@ function drawTrack(x0, x1) {
   ctx.beginPath(); for (let y = BAND_TOP - 260; y <= BAND_BOTTOM + 260; y += 40) ctx.lineTo(trackX(y) - TRAIN.half - 14, y); for (let y = BAND_BOTTOM + 260; y >= BAND_TOP - 260; y -= 40) ctx.lineTo(trackX(y) + TRAIN.half + 14, y); ctx.closePath();
   ctx.fillStyle = `rgba(255,60,50,${0.1 + 0.12 * on})`; ctx.fill(); ctx.strokeStyle = `rgba(255,90,70,${0.5 + 0.5 * on})`; ctx.lineWidth = 4; ctx.stroke();
   ctx.strokeStyle = 'rgba(255,220,120,.85)'; ctx.lineWidth = 8; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
-  for (let i = 0; i < 16; i++) { const y = ((i * 120 + time * 620) % 1920) - 100, Y = r.dir > 0 ? y : WORLD_H - y, X = trackX(Y); ctx.beginPath(); ctx.moveTo(X - 30, Y - r.dir * 22); ctx.lineTo(X, Y); ctx.lineTo(X + 30, Y - r.dir * 22); ctx.stroke(); }
+  for (let i = 0; i < 16; i++) { const y = ((i * 190 + time * 620) % (WORLD_H + 240)) - 120, Y = r.dir > 0 ? y : WORLD_H - y, X = trackX(Y); ctx.beginPath(); ctx.moveTo(X - 30, Y - r.dir * 22); ctx.lineTo(X, Y); ctx.lineTo(X + 30, Y - r.dir * 22); ctx.stroke(); }
   ctx.globalCompositeOperation = 'source-over';
   for (const l of LANES) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = MID_X + sx * 150, y = laneY(MID_X, l) + sy * 122; disc(x, y, 9, '#14110e'); glow(x, y, 60, '#ff4a2e', (Math.sin(time * 14) * sx > 0 ? 1 : 0.15)); }
 }

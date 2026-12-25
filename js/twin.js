@@ -5,7 +5,7 @@
    ===================================================================== */
 const memoryOf = h => (mod(h, 'memory') ? 8 : TWIN.memory);
 const twinPower = h => (mod(h, 'perfect') ? 0.9 : TWIN.power);
-const twinCdOf = h => TWIN.cd * (mod(h, 'memory') ? 0.8 : 1);
+const twinCdOf = h => TWIN.cd * (mod(h, 'memory') ? 0.8 : 1) * (art(h, 'watch') ? 0.85 : 1);
 const liveTwin = h => h.twins.find(t => t.alive);
 
 function recordTape(h) {

@@ -79,6 +79,7 @@ const BUFFS = {
   overdrive: ['Hot Jazz', 'buff'], barrier: ['Shield', 'shield'], plates: ['Brass Buttons', 'shield'], 'p-haste': ['Quicksilver', 'boots'], 'p-power': ['Fury', 'flame'], 'p-shield': ['Guardian', 'shield'], rage: ['Golem Rage', 'titan'], afterimage: ['Fast', 'boots'], restart: ['Second Heart', 'second'], shell: ['Blood Ward', 'shield'], hot: ['On fire', 'flame', 1],
   love1: ['♥', 'hammer'], love2: ['♥♥', 'hammer'], love3: ['♥♥♥', 'hammer'], love4: ['♥♥♥♥', 'hammer'], love5: ['♥♥♥♥♥', 'hammer'], smooth: ['Smooth', 'moonwalk'], charm: ['In love', 'heart', 1],
   runway: ['Next hit +', 'runway'], flight: ['Flying', 'takeoff'], airdrop: ['Shield', 'shield'],
+  gin: ['Dragon Gin', 'flame'], powder: ['Hidden', 'ghost'], mask: ['Hidden', 'art-mask'], silk: ['Silk shield', 'shield'], howl: ['Fast', 'boots'], ride: ['Horseman', 'horse'], parade: ['Parade', 'horn'], altar1: ['Altar', 'star'], altar2: ['Two altars', 'star'],
   stun: ['Stunned', 'bolt', 1], slow: ['Slow', 'dash', 1], virus: ['Burning', 'virus', 1],
 };
 function showTip(node, html) {
@@ -97,7 +98,7 @@ const itemTip = (id, extra) => `<b>${ITEMS[id].name}</b><p>${ITEMS[id].text}</p>
 function buildHud() {
   const p = state.player;
   cache = {}; abilityEls = []; slotEls = []; tiles = {}; news.list = []; news.until = 0; el.announce.className = ''; el.toast.className = '';
-  for (const id of ['abilities', 'items', 'shopUpgrades', 'shopParts', 'feed', 'shopInfo', 'modRow', 'coach']) el[id].innerHTML = '';
+  for (const id of ['abilities', 'items', 'shopUpgrades', 'shopParts', 'feed', 'shopInfo', 'modRow', 'coach', 'arts', 'happenings', 'shopTabs']) el[id].innerHTML = '';
   el.portrait.innerHTML = faceOf(p.def.id, p.look); el.heroName.textContent = p.def.name;
   const key = (cls, icon, k, cost, name, tip, range, use) => {
     const b = button('ability ' + cls, `<span class="ic">${svg(icon)}</span><i class="mask"></i><span class="key">${k}</span><span class="cost">${cost}</span><span class="num"></span>`, el.abilities, () => {});
@@ -124,6 +125,15 @@ function buildHud() {
     s.addEventListener('contextmenu', e => { e.preventDefault(); sell(i); });
     slotEls.push(s);
   }
+  artEls = [];
+  for (let i = 0; i < ART_SLOTS; i++) {
+    const s = button('slot', '', el.arts, () => { const id = p.arts[i]; toggleShop(true); openTab('zora'); updateShop(false); if (id) showGoods(id, i); canvas.focus(); });
+    s.setAttribute('aria-label', `Artifact pocket ${i + 1}`);
+    tipOn(s, () => { const id = p.arts[i]; return id ? artTip(id, storeAt(p) && storeAt(p).kind !== 'tiger' ? `Right-click to sell for ${artSell(id)}` : 'You can sell it at the wagon of Madame Zora', id === 'skull' ? `Souls: ${p.souls}` : '') : '<b>Artifact pocket</b><p>Madame Zora sells artifacts in the park. Look for the blue house on the map.</p>'; });
+    s.addEventListener('contextmenu', e => { e.preventDefault(); sellArtifact(i); });
+    artEls.push(s);
+  }
+  ui.tab = 'home'; ui.goods = '';
   const tile = (id, box) => {
     const b = button('tile', `<span class="ic">${svg(id)}</span><span class="nm">${ITEMS[id].name}</span><span class="pr"></span>`, box, () => { showItem(id); buy(id); canvas.focus(); });
     b.addEventListener('mouseenter', () => showItem(id)); b.addEventListener('focus', () => showItem(id));
@@ -143,6 +153,9 @@ function buildHud() {
     }
   }
 }
+
+let artEls = [];
+const artTip = (id, extra, more) => `<b>${ARTIFACTS[id].name}</b> <i>artifact</i><p>${ARTIFACTS[id].text}</p>${ARTIFACTS[id].stats ? `<p>+${ARTIFACTS[id].stats.hp} health</p>` : ''}${more ? `<p class="fx">${more}</p>` : ''}${extra ? `<small>${extra}</small>` : ''}`;
 
 function smartAim(h, a) {
   const range = (a.range || a.radius || 400) + 100, foe = nearestFoe(h, h.team);
@@ -178,7 +191,7 @@ function updateHud() {
   const soon = Math.min(...abilityEls.map((q, i) => needOf(i)).filter(n => n > p.level));
   abilityEls.forEach((q, i) => { const need = needOf(i); set('off' + i, need > soon, v => q.root.classList.toggle('off', v)); set('new' + i, need === p.level && p.level > 1, v => q.root.classList.toggle('new', v)); });
   set('seeTalent', p.level >= UNLOCK.talent, v => { el.talent.hidden = !v; }); set('seeTape', p.level >= UNLOCK.twin, v => { el.tape.hidden = !v; });
-  set('seeShop', p.level >= UNLOCK.shop, v => { el.shopBtn.hidden = !v; el.items.hidden = !v; }); set('seeMana', p.level >= p.def.abilities[0].unlock, v => { el.manaFill.parentNode.style.visibility = v ? '' : 'hidden'; });
+  set('seeShop', shopKnown(p), v => { el.shopBtn.hidden = !v; el.items.hidden = !v; }); set('seeMana', p.level >= p.def.abilities[0].unlock, v => { el.manaFill.parentNode.style.visibility = v ? '' : 'hidden'; });
   const live = liveTwin(p), lock = i => (p.level < needOf(i) ? needOf(i) : 0);
   slot(4, p.gadgetCd, gadgetCdOf(p), lock(4)); slot(6, live ? 0 : p.twinCd * (state.rules.cd || 1), twinCdOf(p) * (state.rules.cd || 1), lock(6));
   set('twl', !!live, v => { abilityEls[6].root.classList.toggle('live', v); abilityEls[6].cost.textContent = v ? 'Swap' : ''; });
@@ -216,10 +229,31 @@ function updateHud() {
   });
   set('dead', !p.alive && !state.over, v => { el.deathBanner.hidden = !v; });
   if (!p.alive) set('deadT', Math.ceil(p.respawn), v => { el.deathText.textContent = `You return in ${v} s.${p.level >= UNLOCK.shop ? ' You can shop while you wait (P).' : ''}`; });
+  updateParkHud(p);
   const at = canShop(p), next = nextBuy(p, p.def.build);
-  set('canBuy', at && !!next, v => el.shopBtn.classList.toggle('hot', v));
+  set('canBuy', (at && !!next) || !!storeAt(p), v => el.shopBtn.classList.toggle('hot', v));
   if (!el.shop.hidden) updateShop(at, next);
   if (!el.board.hidden) set('board', Math.floor(state.time * 2), () => { el.board.innerHTML = scoreTable(); });
+}
+
+// The list under the map: everything that happens now, with an arrow that shows where. And the two pockets for artifacts.
+function updateParkHud(p) {
+  const list = happenings().slice(0, 6);
+  set('hap', list.map(q => q.icon + q.text).join('|'), () => { el.happenings.innerHTML = list.map(q => `<span class="${q.cls}">${svg(q.icon)}${q.text}${q.spot ? `<i>${svg('arrow')}</i>` : ''}<b></b></span>`).join(''); for (let i = 0; i < 6; i++) cache['hpt' + i] = cache['hpd' + i] = undefined; });
+  list.forEach((q, i) => {
+    const n = el.happenings.children[i]; if (!n) return;
+    set('hpt' + i, q.left, v => { n.lastElementChild.textContent = v; });
+    if (q.spot) set('hpd' + i, Math.round(Math.atan2(q.spot.y - p.y, q.spot.x - p.x) * 180 / Math.PI / 8) * 8, v => n.style.setProperty('--turn', v));
+  });
+  const known = parkOpen('zora') || p.arts.length > 0;
+  set('seeArts', known, v => { el.arts.hidden = !v; });
+  if (known) for (let i = 0; i < ART_SLOTS; i++) { const id = p.arts[i] || ''; set('ar' + i, id + (id === 'skull' ? p.souls : ''), () => { artEls[i].innerHTML = id ? svg('art-' + id) + (id === 'skull' ? `<em>${p.souls}</em>` : '') : ''; artEls[i].classList.toggle('on', !!id); }); }
+  // the first time in a shop: say how it works
+  const s = storeAt(p);
+  set('inStore', s ? s.kind : '', v => {
+    if (!v) { if (!el.shop.hidden && ui.tab !== 'home' && ui.byStore) toggleShop(false); return; }
+    if (el.shop.hidden) toast(`${STORE[v].name} sells ${STORE[v].what}. ${sticksOn() ? 'Tap Shop' : 'Press P'} to look.`); else openTab(v === 'tiger' ? 'tiger' : 'zora');
+  });
 }
 
 /* ---------- Flow, mods and first steps ---------- */
@@ -268,7 +302,7 @@ const COACH = [
   [() => `${sticksOn() ? 'Tap the right side to attack a ghoul' : clicksOn() ? 'Right-click an enemy ghoul to attack it' : 'Point at an enemy ghoul and click'}. A pale yellow bar means: one hit finishes it. Only the last hit gives you dollars. Make 4 last hits.`, p => p.lastHits >= 4],
   [() => clicksOn() ? 'Right-click an enemy hero. You follow them and attack by yourself. Right-click the road to walk away. Hit one hero.' : `${sticksOn() ? 'Drag the right side to aim, let go to shoot' : 'Hold the left button to aim, let go to shoot'}. Shots at heroes fly straight, so aim where they will be. Hit one.`, p => p.sum.hero > 0],
   [() => `Your first ability is open. ${howTo(0)}`, p => (p.casts || 0) >= 1, 2],
-  [() => 'There are three roads. Run between the houses to help on another road. You are faster there.', p => ui.roads.size >= 2],
+  [() => 'There are three roads. Run through the park between them to help on another road. You are faster there.', p => ui.roads.size >= 2],
   [() => 'Press <kbd>B</kbd> to go home and <kbd>P</kbd> to buy something.', p => p.items.length >= 1, UNLOCK.shop],
   [() => `${howTo(6)} Your Twin does your last 5 seconds again.`, p => p.twinUsed >= 1, UNLOCK.twin],
   [() => 'Do it again while your Twin is there. You change places, and it explodes.', p => p.swaps >= 1, UNLOCK.twin],
@@ -290,6 +324,52 @@ function updateCoach(p) {
 
 /* ---------- shop ---------- */
 let shownItem = null, shownSlot = -1;
+// The shop panel has three sides: parts (at home), artifacts (Madame Zora, the Night Peddler) and the black market (The Blind Tiger).
+const shopKnown = p => p.level >= UNLOCK.shop || !!storeAt(p);
+const TABS = [['home', 'Parts and upgrades', () => true], ['zora', 'Artifacts', () => parkOpen('zora')], ['tiger', 'Black market', () => parkOpen('tiger')]];
+function openTab(id) {
+  ui.tab = id; ui.goods = ''; cache.shopOk = cache.quick = cache.tabs = undefined;
+  if (id === 'home') showItem(shownItem || state.player.def.build[0]);
+}
+function showGoods(id, slot = -1) {
+  const a = ARTIFACTS[id], w = WARES[id], it = a || w, p = state.player;
+  el.shopInfo.innerHTML = `<div class="infoTop"><span class="ic">${svg(a ? 'art-' + id : w.icon)}</span><div><strong>${it.name}</strong><p>${it.text}${a && a.stats ? ` +${a.stats.hp} health.` : ''}</p></div></div>${a ? '<p class="into">An artifact goes into its own pocket. You can carry two.</p>' : `<p class="into">It works at once. The bar has a new one after ${w.cd} seconds.</p>`}${slot >= 0 ? `<button type="button" class="btn wide sell">Sell for ${artSell(id)}</button>` : ''}`;
+  const s = el.shopInfo.querySelector('.sell'); if (s) s.addEventListener('click', () => { sellArtifact(slot); canvas.focus(); });
+}
+function buyGoods(id) {
+  const p = state.player, a = !!ARTIFACTS[id], problem = a ? artProblem(p, id) : wareProblem(p, id);
+  showGoods(id, a ? p.arts.indexOf(id) : -1);
+  if (problem) { toast(problem); sfx('deny'); return; }
+  order(a ? 'art' : 'ware', id);
+}
+function sellArtifact(i) {
+  const p = state.player, id = p.arts[i], s = storeAt(p); if (!id) return;
+  if (!s || s.kind === 'tiger') { toast('You can sell artifacts only at the wagon of Madame Zora in the park.'); sfx('deny'); return; }
+  order('unart', i, id); hideTip(); if (!el.shop.hidden) showGoods(id);
+}
+function updateGoods(p) {
+  const s = storeAt(p), zora = ui.tab === 'zora', cheap = zora && s && s.kind === 'peddler', ids = cheap ? state.park.peddler.goods : zora ? ART_IDS : WARE_IDS, key = ui.tab + (cheap ? ids.join() : '');
+  if (ui.goods !== key) {
+    ui.goods = key; tileGoods = {}; el.shopGoods.innerHTML = ''; el.shopGoods.classList.toggle('market', !zora);
+    for (const id of ids) {
+      const it = ARTIFACTS[id] || WARES[id], b = button('tile' + (cheap ? ' sale' : ''), `<span class="ic">${svg(zora ? 'art-' + id : it.icon)}</span><span class="nm">${it.name}</span><span class="pr"></span>`, el.shopGoods, () => { buyGoods(id); canvas.focus(); });
+      const show = () => showGoods(id, zora ? p.arts.indexOf(id) : -1); b.addEventListener('mouseenter', show); b.addEventListener('focus', show);
+      tileGoods[id] = { root: b, price: b.querySelector('.pr') }; cache['gp' + id] = cache['gb' + id] = cache['go' + id] = undefined;
+    }
+    showGoods(ids[0], zora ? p.arts.indexOf(ids[0]) : -1);
+  }
+  const here = s && (s.kind === 'tiger') === !zora;
+  set('goodsOk', key + here, () => {
+    el.shopNote.textContent = here ? (cheap ? 'Everything is cheap here, but the Peddler leaves soon.' : zora ? 'You can buy now. You have two pockets for artifacts.' : 'You can buy now. Everything works at once.') : `${zora ? 'Madame Zora has a blue wagon' : 'The Blind Tiger is a small bar'} in the park. There are two of them. Walk there to buy.`;
+    el.shopNote.classList.toggle('ok', !!here);
+  });
+  for (const id in tileGoods) {
+    const t = tileGoods[id], own = zora && p.arts.includes(id), wait = zora ? 0 : Math.ceil(wareWait(p, id));
+    set('gp' + id, own ? 'Yours' : wait ? `${wait} s` : String(zora ? artPrice(id, s) : WARES[id].cost), v => { t.price.textContent = v; });
+    set('gb' + id, !(zora ? artProblem(p, id) : wareProblem(p, id)), v => t.root.classList.toggle('can', v)); set('go' + id, own, v => t.root.classList.toggle('own', v));
+  }
+}
+let tileGoods = {};
 function showItem(id, slot = -1) {
   const p = state.player, it = ITEMS[id]; shownItem = id; shownSlot = slot;
   const parts = it.from ? it.from.map(f => `<button type="button" class="part${p.items.includes(f) ? ' own' : ''}" data-id="${f}">${svg(f)}${ITEMS[f].name}</button>`).join('') : '';
@@ -310,7 +390,14 @@ function sell(i) {
   order('sell', i, id); hideTip(); if (!el.shop.hidden) showItem(id);
 }
 function updateShop(at, next) {
-  const p = state.player;
+  const p = state.player, open = TABS.filter(t => t[2]()), here = storeAt(p);
+  set('tabs', open.length + ui.tab + (here ? here.kind : at), () => {
+    el.shopTabs.hidden = open.length < 2; el.shopTabs.innerHTML = '';
+    for (const [id, name] of open) { const b = button('pill', name, el.shopTabs, () => { openTab(id); sfx('click'); canvas.focus(); }); b.setAttribute('role', 'tab'); b.setAttribute('aria-pressed', String(ui.tab === id)); }
+    el.shopHome.hidden = ui.tab !== 'home'; el.shopGoods.hidden = ui.tab === 'home';
+    el.shopTitle.textContent = ui.tab === 'home' ? 'Shop' : ui.tab === 'tiger' ? STORE.tiger.name : here && here.kind === 'peddler' ? STORE.peddler.name : STORE.zora.name;
+  });
+  if (ui.tab !== 'home') { updateGoods(p); return; }
   set('shopOk', at, v => { el.shopNote.textContent = v ? 'You can buy now. Two parts make one upgrade.' : 'You can buy only at home. Press B to go home.'; el.shopNote.classList.toggle('ok', v); });
   const goal = p.def.build.find(b => !has(p, b));
   set('quick', next ? next + priceOf(p, next).price : goal ? 'wait' + goal + Math.ceil(p.gold / 10) : 'done', () => {
@@ -327,7 +414,11 @@ function updateShop(at, next) {
 function toggleShop(force) {
   const open = force !== undefined ? force : el.shop.hidden;
   if (open === !el.shop.hidden) return;
-  el.shop.hidden = !open; if (open) { el.help.hidden = true; cache.shopOk = undefined; cache.quick = undefined; } sfx('click');
+  el.shop.hidden = !open; if (open) {
+    const s = storeAt(state.player); ui.byStore = !!s;
+    el.help.hidden = true; openTab(s ? (s.kind === 'tiger' ? 'tiger' : 'zora') : 'home');
+  }
+  sfx('click');
 }
 function toggleHelp(open) { el.help.hidden = !open; if (open) el.shop.hidden = true; }
 
@@ -339,7 +430,7 @@ const gradeOf = h => {
 };
 function scoreTable(end) {
   const p = state.player, best = end ? state.heroes.reduce((a, b) => (gradeOf(b).s > gradeOf(a).s ? b : a)) : null;
-  const row = h => `<tr class="${h.team === DAWN ? 'dawn' : 'dusk'}${h === p ? ' me' : ''}${h.alive || end ? '' : ' dead'}"><td class="hero"><i>${faceOf(h.def.id, h.look)}</i><span><b>${h === p ? 'You' : nameOf(h)}</b><small>${h === best ? 'Best player' : `Level ${h.level}`}</small></span></td><td>${h.kills} / ${h.deaths} / ${h.assists}</td><td>${h.lastHits}</td><td>${num(h.sum.hero)}</td><td>${num(h.sum.build)}</td><td>${num(h.sum.heal)}</td><td>${num(h.sum.earned)}</td><td class="its">${h.items.map(i => `<i title="${ITEMS[i].name}" class="${ITEMS[i].from ? 'up' : ''}">${svg(i)}</i>`).join('')}</td></tr>`;
+  const row = h => `<tr class="${h.team === DAWN ? 'dawn' : 'dusk'}${h === p ? ' me' : ''}${h.alive || end ? '' : ' dead'}"><td class="hero"><i>${faceOf(h.def.id, h.look)}</i><span><b>${h === p ? 'You' : nameOf(h)}</b><small>${h === best ? 'Best player' : `Level ${h.level}`}</small></span></td><td>${h.kills} / ${h.deaths} / ${h.assists}</td><td>${h.lastHits}</td><td>${num(h.sum.hero)}</td><td>${num(h.sum.build)}</td><td>${num(h.sum.heal)}</td><td>${num(h.sum.earned)}</td><td class="its">${h.items.map(i => `<i title="${ITEMS[i].name}" class="${ITEMS[i].from ? 'up' : ''}">${svg(i)}</i>`).join('')}${h.arts.map(i => `<i title="${ARTIFACTS[i].name}" class="art">${svg('art-' + i)}</i>`).join('')}</td></tr>`;
   return `<table class="score2${state.size > 3 ? ' many' : ''}"><thead><tr><th>Hero</th><th>Kills / Deaths / Assists</th><th>Last hits</th><th>Hero damage</th><th>Building damage</th><th>Healing</th><th>Dollars</th><th>Items</th></tr></thead>${[DAWN, DUSK].map(t => `<tbody>${state.heroes.filter(h => h.team === t).map(row).join('')}</tbody>`).join('')}</table>`;
 }
 
@@ -421,7 +512,7 @@ function buildHelp() {
     keys ? [k('Right button'), 'do not shoot'] : [k('Back to the middle'), 'do not shoot']]),
     [k(...[0, 1, 2, 3].map(keyName)), keys ? 'abilities. Hold to aim, let go to use' : 'abilities. Or drag their buttons to aim'], [k('Space'), 'your Twin repeats your last 5 seconds. Press again to swap places'],
     [k(keyName(4)), 'your relic'], [k(keyName(5)), 'flask: heal yourself'], [k('1', '2', '3'), 'sign a pact'],
-    [k('B'), 'go home (stand still for 4 seconds)'], [k('P'), 'shop'], [k('Tab'), 'hold to see the score table'], [k('Wheel'), 'move the camera closer or farther'], [k('M'), 'sound on or off'], [k('Esc'), 'pause and menu'],
+    [k('B'), 'go home (stand still for 4 seconds)'], [k('P'), 'shop. It works at home, and at the shops in the park'], [k('Tab'), 'hold to see the score table'], [k('Wheel'), 'move the camera closer or farther'], [k('M'), 'sound on or off'], [k('Esc'), 'pause and menu'],
   ].filter(r => r[1]).map(r => `<li>${r[0]} ${r[1]}</li>`).join('');
 }
 function openCareer() {
@@ -653,7 +744,7 @@ window.addEventListener('keydown', e => {
   if (ui.offer) { const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code]; if (n !== undefined) chooseMod(n); if (n !== undefined || !net.on) { if (e.code === 'Space') e.preventDefault(); return; } }
   if (e.code === 'KeyI' && ui.lastKey === 'KeyV') order('cheat');
   ui.lastKey = e.code;
-  if (e.code === 'KeyP') { if (p.level < UNLOCK.shop) toast(`The shop opens at level ${UNLOCK.shop}.`); else toggleShop(); e.preventDefault(); return; }
+  if (e.code === 'KeyP') { if (!shopKnown(p)) toast(`The shop opens at level ${UNLOCK.shop}.`); else toggleShop(); e.preventDefault(); return; }
   if (slot !== undefined) {
     e.preventDefault(); ui.amove = false;
     if (!p.alive) return;

@@ -14,8 +14,8 @@ const FILES = [
   'fonts/fonts.css', 'fonts/cabin-latin.woff2', 'fonts/cabin-latin-ext.woff2', 'fonts/limelight-latin.woff2', 'fonts/limelight-latin-ext.woff2',
   'fonts/oswald-latin.woff2', 'fonts/oswald-latin-ext.woff2', 'fonts/oswald-cyrillic.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-  'js/data.js', 'js/game.js', 'js/twin.js', 'js/street.js', 'js/bots.js', 'js/orders.js', 'js/audio.js', 'js/post.js', 'js/world.js', 'js/units.js',
-  'js/juice.js', 'js/portraits.js', 'js/ui.js', 'js/relay.js', 'js/net.js', 'js/pwa.js', 'js/main.js',
+  'js/data.js', 'js/game.js', 'js/twin.js', 'js/street.js', 'js/park.js', 'js/bots.js', 'js/orders.js', 'js/audio.js', 'js/post.js', 'js/world.js', 'js/units.js',
+  'js/juice.js', 'js/forest.js', 'js/portraits.js', 'js/ui.js', 'js/relay.js', 'js/net.js', 'js/pwa.js', 'js/main.js',
 ];
 const PATIENCE = 5000;         // ms to wait for the server before the saved copy opens
 

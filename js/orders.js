@@ -67,6 +67,16 @@ const ORDERS = {
   buy(h, id) {
     if (Object.hasOwn(ITEMS, id) && buyItem(h, id)) forPlayer(h, () => { sfx('buy'); toast(`You bought ${ITEMS[id].name}.`, 'good'); });
   },
+  // things from the shops in the park (see park.js)
+  art(h, id) {
+    if (Object.hasOwn(ARTIFACTS, id) && buyArt(h, id)) forPlayer(h, () => { sfx('buy'); toast(`${ARTIFACTS[id].name}: ${ARTIFACTS[id].text}`, 'good'); if (h.arts.length >= ART_SLOTS) setFlag('artifact'); });
+  },
+  unart(h, slot, id) {
+    if (h.arts[slot] === id && sellArt(h, slot)) forPlayer(h, () => { sfx('coin'); toast(`You sold ${ARTIFACTS[id].name} for ${artSell(id)} dollars.`); });
+  },
+  ware(h, id) {
+    if (Object.hasOwn(WARES, id) && buyWare(h, id)) forPlayer(h, () => { sfx('buy'); toast(`${WARES[id].name}: ${WARES[id].text}`, 'good'); });
+  },
   sell(h, slot, id) {
     if (h.items[slot] === id && sellItem(h, slot)) forPlayer(h, () => { sfx('coin'); toast(`You sold ${ITEMS[id].name} for ${sellPrice(id)} dollars.`); });
   },

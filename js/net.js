@@ -9,7 +9,7 @@
    host to guest:  room, start, snap, stop, old, full, moved, beat, bye
    guest to host:  hello, pick, order, beat, bye
    ===================================================================== */
-const NET_VERSION = 11;                // change it when the messages change, so different versions do not play together
+const NET_VERSION = 12;                // change it when the messages change, so different versions do not play together
 const SNAP_EVERY = 1 / 30;            // seconds between two pictures of the match
 const LOST_AFTER = 12000;             // ms without any message: the other side is gone
 const SLOW_JOIN = 12000;             // ms: when a guest gets advice, because the friend does not answer
@@ -156,7 +156,7 @@ function takePick(g, m) {
   g.gadget = known(GADGETS, m.gadget, HEROES[g.hero].gadget); g.paint = known(PAINTS, m.paint, 'factory'); g.nick = cleanNick(m.nick); g.n = m.n;
 }
 // An order from the network must have the right number of values, and the right kind of values.
-const TEXT_AT = { buy: 0, sell: 1, mod: 0 };
+const TEXT_AT = { buy: 0, sell: 1, mod: 0, art: 0, unart: 1, ware: 0 };
 function goodOrder(o) {
   if (!Array.isArray(o) || !Object.hasOwn(ORDERS, o[0]) || o.length !== ORDERS[o[0]].length) return false;
   return o.slice(1).every((v, i) => (i === TEXT_AT[o[0]] ? typeof v === 'string' : Number.isFinite(v)));
@@ -284,14 +284,14 @@ function unitRow(u) {
   return row;
 }
 const heroRow = h => [h.level, Math.round(h.mana), Math.round(h.maxHp), Math.round(h.maxMana), h.alive ? 0 : at(h.respawn, 10), h.recall ? at(-h.recall.t) : 0, round(h.castAt || -9, 100),
-  h.items.join(), h.kills, h.deaths, h.assists, h.lastHits, h.zone ? STEAM.indexOf(h.zone) + 1 : 0, round(h.lastHeroDamageAt, 1), h.mods.join()];
+  h.items.join(), h.kills, h.deaths, h.assists, h.lastHits, h.zone ? STEAM.indexOf(h.zone) + 1 : 0, round(h.lastHeroDamageAt, 1), h.mods.join(), h.arts.join(), h.souls];
 // What a hero does after a click: 1 walk, 2 walk and attack, 3 attack one enemy, 0 nothing.
 const goalOf = h => (h.amove ? 2 : h.attackTarget && !h.autoTarget ? 3 : h.moveTarget ? 1 : 0);
 const ready = t => (t > 0 ? at(t) : 0);
 const ownRow = h => [Math.floor(h.gold), Math.round(h.xp), h.cds.map(ready), ready(h.gadgetCd), h.stims, ready(h.stimCd), h.attackTarget ? h.attackTarget.id : 0, h.autoTarget ? 1 : 0,
-  h.twinCd > 0 ? Math.ceil((state.time + h.twinCd) * 4) * 5 : 0, Math.round(h.flow.v), h.flow.rank, h.flow.chain, at(h.flow.chainAt - state.time), h.modPicks, h.offer ? h.offer.join() : '', Math.round(moveSpeed(h)), goalOf(h)];
+  h.twinCd > 0 ? Math.ceil((state.time + h.twinCd) * 4) * 5 : 0, Math.round(h.flow.v), h.flow.rank, h.flow.chain, at(h.flow.chainAt - state.time), h.modPicks, h.offer ? h.offer.join() : '', Math.round(moveSpeed(h)), goalOf(h), WARE_IDS.map(id => ready(wareWait(h, id)))];
 const worldRow = () => [round(state.bossAt), round(state.blackout.at), round(state.blackout.until), state.powers.map(s => (s.once ? [s.type || 0, Math.round(s.x), Math.round(s.y)] : s.type || 0)), state.camps.map(c => (c.units.some(u => u.alive) ? 1 : 0)),
-  [round(state.train.at, 100), state.train.dir, state.train.on ? 1 : 0, state.train.warned ? 1 : 0], nightRow(state.night)];
+  [round(state.train.at, 100), state.train.dir, state.train.on ? 1 : 0, state.train.warned ? 1 : 0], nightRow(state.night), parkRow()];
 const nightRow = n => (n ? [n.wave, n.on ? 1 : 0, n.on ? 0 : at(n.next), n.left, n.kills] : 0);
 
 function sendSnaps(last) {
@@ -438,8 +438,8 @@ function takeSnap(s, quiet) {
     state.units.push(u); sight.units.set(id, u);
   }
   for (const [i, h] of s.h || []) {
-    const o = state.heroes[i], hp = o.hp, items = h[7] ? h[7].split(',').filter(id => Object.hasOwn(ITEMS, id)) : [], mods = h[14] ? h[14].split(',').filter(id => Object.hasOwn(MODS, id)) : [];
-    if (o.level !== h[0] || o.items.join() !== items.join() || o.mods.join() !== mods.join()) { o.level = h[0]; o.items = items; o.mods = mods; recomputeStats(o); o.hp = hp; }
+    const o = state.heroes[i], hp = o.hp, items = h[7] ? h[7].split(',').filter(id => Object.hasOwn(ITEMS, id)) : [], mods = h[14] ? h[14].split(',').filter(id => Object.hasOwn(MODS, id)) : [], arts = h[15] ? h[15].split(',').filter(id => Object.hasOwn(ARTIFACTS, id)) : [];
+    if (o.level !== h[0] || o.items.join() !== items.join() || o.mods.join() !== mods.join() || o.arts.join() !== arts.join() || o.souls !== h[16]) { o.level = h[0]; o.items = items; o.mods = mods; o.arts = arts; o.souls = h[16]; recomputeStats(o); o.hp = hp; }
     Object.assign(o, { mana: h[1], maxHp: h[2], maxMana: h[3], respawnAt: h[4] / 10, recall: h[5] ? { t: T - h[5] / 20, dur: 4 } : null, castAt: h[6], kills: h[8], deaths: h[9], assists: h[10], lastHits: h[11], zone: STEAM[h[12] - 1] || null, lastHeroDamageAt: h[13] });
   }
   for (const [id, x, y, facing, hp, flags, swing, buffs, target] of s.u || []) {
@@ -471,9 +471,10 @@ function takeSnap(s, quiet) {
   if (s.ag) state.aoes = state.aoes.filter(a => !s.ag.includes(a.id));
   if (s.l) state.lasers = s.l[0] ? s.l.map(([x, y, r, t, team, src]) => ({ x, y, r, t, team, src })) : [];
   if (s.me) {
-    const p = state.player, [gold, xp, cds, gadget, stims, stim, target, auto, twin, flow, rank, chain, chainAt, picks, offer, speed] = s.me;
+    const p = state.player, [gold, xp, cds, gadget, stims, stim, target, auto, twin, flow, rank, chain, chainAt, picks, offer, speed, , wares] = s.me;
     ahead.speed = speed;
     Object.assign(p, { gold, xp, cds: cds.map(left), gadgetCd: left(gadget), stims, stimCd: left(stim), attackTarget: sight.units.get(target) || null, autoTarget: !!auto, twinCd: left(twin), modPicks: picks, offer: offer ? offer.split(',').filter(id => Object.hasOwn(MODS, id)) : null });
+    WARE_IDS.forEach((id, i) => { p.wares[id] = T + left(wares[i]); });
     Object.assign(p.flow, { v: flow, rank: known(FLOW, String(rank), 0) * 1, chain, chainAt: chainAt / 20 });
   }
   if (s.w) {
@@ -483,6 +484,7 @@ function takeSnap(s, quiet) {
     s.w[4].forEach((on, i) => { state.camps[i].units = on ? [{ alive: true }] : []; });
     const [trainAt, dir, on, warned] = s.w[5]; Object.assign(state.train, { at: trainAt, dir, on: !!on, warned: !!warned });
     if (state.bossAt === null) state.bossAt = Infinity;          // JSON has no Infinity
+    takePark(s.w[7]);
     if (state.night && s.w[6]) { const [wave, now, next, rest, broken] = s.w[6]; Object.assign(state.night, { wave, on: !!now, nextAt: next / 20, left: rest, kills: broken }); }
   }
   if (s.sum) s.sum.forEach(([hero, build, healed, taken, earned, twin], i) => { state.heroes[i].sum = { hero, build, heal: healed, taken, earned, twin }; });

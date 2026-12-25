@@ -7,9 +7,9 @@ const canvas = $('game'), ctx = canvas.getContext('2d', { alpha: false });
 const mm = $('minimap'), mctx = mm.getContext('2d');
 let dpr = 1;
 const QUALITY = {
-  high:   { label: 'High',   dpr: 2,    post: true,  light: true,  rain: 1,   bake: 1.5 },
-  medium: { label: 'Medium', dpr: 1.25, post: true,  light: true,  rain: 0.6, bake: 1.2 },
-  low:    { label: 'Low',    dpr: 1,    post: false, light: false, rain: 0,   bake: 0.9 },
+  high:   { label: 'High',   dpr: 2,    post: true,  light: true,  rain: 1,   bake: 1.35 },
+  medium: { label: 'Medium', dpr: 1.25, post: true,  light: true,  rain: 0.6, bake: 1.1 },
+  low:    { label: 'Low',    dpr: 1,    post: false, light: false, rain: 0,   bake: 0.8 },
 };
 let quality = QUALITY.high;
 const clock = () => performance.now() / 1000;     // city life goes on even when the game is paused
@@ -105,33 +105,33 @@ const decor = { puddles: [], cracks: [], manholes: [], vents: [], lamps: [], sig
 (function buildDecor() {
   const R = seeded(77);
   const onLane = (x, y, pad) => LANES.some(l => Math.abs(y - laneY(x, l)) < LANE_HALF + pad);
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 260; i++) {
     const x = R() * WORLD_W, y = BAND_TOP + R() * (BAND_BOTTOM - BAND_TOP);
-    if (inWall(x, y, 20)) continue;
+    if (inWall(x, y, 20) || parkDepth(x, y) > -40) continue;
     decor.puddles.push({ x, y, r: 26 + R() * 62, sq: 0.35 + R() * 0.35, seed: Math.floor(R() * 1e6), color: x < MID_X - 700 ? pickR(R, ['#ffb054', '#ffd9a0', '#ff8a4a']) : x > MID_X + 700 ? pickR(R, ['#a765ff', '#d9b8ff', '#ff8a5a']) : pickR(R, NEON) });
   }
-  for (let i = 0; i < 90; i++) decor.cracks.push({ x: R() * WORLD_W, y: BAND_TOP + R() * (BAND_BOTTOM - BAND_TOP), n: 3 + Math.floor(R() * 5), a: R() * TAU, seed: Math.floor(R() * 1e6) });
-  for (const l of LANES) for (let x = l === 1 ? 400 : 1360; x < WORLD_W - (l === 1 ? 0 : 1300); x += 700) decor.manholes.push({ x, y: laneY(x, l) + (R() < 0.5 ? -1 : 1) * (52 + R() * 22) });
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 150; i++) decor.cracks.push({ x: R() * WORLD_W, y: BAND_TOP + R() * (BAND_BOTTOM - BAND_TOP), n: 3 + Math.floor(R() * 5), a: R() * TAU, seed: Math.floor(R() * 1e6) });
+  for (const l of LANES) for (let x = l === 1 ? 400 : 1660; x < WORLD_W - (l === 1 ? 0 : 1600); x += 700) decor.manholes.push({ x, y: laneY(x, l) + (R() < 0.5 ? -1 : 1) * (52 + R() * 22) });
+  for (let i = 0; i < 60; i++) {
     const x = 150 + R() * (WORLD_W - 300), y = BAND_TOP + 40 + R() * (BAND_BOTTOM - BAND_TOP - 80);
-    if (onLane(x, y, 40) || inWall(x, y, 50)) continue;
+    if (onLane(x, y, 40) || inWall(x, y, 50) || parkDepth(x, y) > -60) continue;
     decor.vents.push({ x, y, phase: R() * 6 });
   }
   // somebody drew these with chalk, and somebody else tried to wash them away
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 80; i++) {
     const x = 200 + R() * (WORLD_W - 400), y = BAND_TOP + 60 + R() * (BAND_BOTTOM - BAND_TOP - 120), r = 34 + R() * 46;
-    if (onLane(x, y, r) || inWall(x, y, r + 10) || Math.abs(x - MID_X) < 420) continue;
+    if (onLane(x, y, r) || inWall(x, y, r + 10) || Math.abs(x - MID_X) < 420 || parkDepth(x, y) > -r) continue;
     decor.chalk.push({ x, y, r, n: 5 + Math.floor(R() * 4), a: 0.14 + R() * 0.16, seed: Math.floor(R() * 999) });
   }
   let side = 1;
-  for (const l of LANES) for (let x = l === 1 ? 420 : 1260; x < WORLD_W - (l === 1 ? 300 : 1200); x += 380) {
+  for (const l of LANES) for (let x = l === 1 ? 420 : 1340; x < WORLD_W - (l === 1 ? 300 : 1300); x += 380) {
     side = -side;
     const y = laneY(x, l) + side * 122;
     if (inWall(x, y, 14) || Math.abs(x - MID_X) < 150) continue;
     decor.lamps.push({ x, y, side, color: x < MID_X ? '#ffc878' : '#e6ccff', seed: R() });
   }
   // candles on both sides of the road. The flames have the color of the team
-  for (const l of LANES) for (let x = l === 1 ? 520 : 1020; x < WORLD_W - (l === 1 ? 500 : 1000); x += 165) for (const s of [-1, 1]) {
+  for (const l of LANES) for (let x = l === 1 ? 520 : 1120; x < WORLD_W - (l === 1 ? 500 : 1100); x += 190) for (const s of [-1, 1]) {
     const cx = x + s * 29 + (R() - 0.5) * 26, q = laneSpot(cx, l, s * (LANE_HALF + 2 + R() * 6));
     if (Math.abs(cx - MID_X) < 170) continue;
     decor.candles.push({ x: q.x, y: q.y, n: 1 + Math.floor(R() * 3), seed: R() * 50, team: cx < MID_X ? DAWN : DUSK });
@@ -153,7 +153,7 @@ const decor = { puddles: [], cracks: [], manholes: [], vents: [], lamps: [], sig
       x += w;
     }
   }
-  for (let i = 0; i < 6; i++) decor.flocks.push({ y: i % 2 ? BAND_TOP + 40 + R() * 240 : BAND_BOTTOM - 40 - R() * 240, z: 330 + R() * 160, speed: (95 + R() * 70) * (i % 2 ? 1 : -1), phase: R() * 9000, n: 4 + Math.floor(R() * 5), seed: Math.floor(R() * 999) });
+  for (let i = 0; i < 11; i++) decor.flocks.push({ y: i % 2 ? BAND_TOP + 40 + R() * 240 : BAND_BOTTOM - 40 - R() * 240, z: 330 + R() * 160, speed: (95 + R() * 70) * (i % 2 ? 1 : -1), phase: R() * 9000, n: 4 + Math.floor(R() * 5), seed: Math.floor(R() * 999) });
 })();
 function pickR(R, list) { return list[Math.floor(R() * list.length)]; }
 // A place beside the middle line of a road. off: how far, a: the direction of the road there.
@@ -190,6 +190,7 @@ function bakeGround(index) {
   g.fillStyle = '#2b2824'; g.fillRect(a, -GROUND_PAD, b - a, WORLD_H + GROUND_PAD * 2);
   const T = 80;
   for (let ty = -1; ty < WORLD_H / T + 1; ty++) for (let tx = Math.floor(a / T) - 1; tx < b / T; tx++) {
+    if (parkDepth(tx * T + T / 2, ty * T + T / 2) > 90) continue;          // the forest covers it
     const Q = seeded(tx * 7919 + ty * 104729 + 13), x = tx * T + (ty & 1) * T / 2, y = ty * T, cut = Q(), plate = (px0, w) => {
       const v = Q();
       g.fillStyle = mix('#4c4740', v < 0.5 ? '#363129' : '#625a4e', Math.abs(v - 0.5) * 1.5); g.fillRect(px0 + 1.5, y + 1.5, w - 3, T - 3);
@@ -206,6 +207,7 @@ function bakeGround(index) {
     g.stroke();
   }
   for (const k of decor.chalk) { if (k.x < a - 100 || k.x > b + 100) continue; g.strokeStyle = `rgba(240,230,205,${k.a})`; ritual(g, k.x, k.y, k.r, k.n, k.seed, 2.2); }
+  bakePark(g, a, b);          // see forest.js
   // home and Beacon squares: a round floor of stone and brass. The sun for Dawn, the moon for Dusk
   for (const team of [DAWN, DUSK]) {
     const f = FOUNTAIN[team], B = structureLayout(team).beacon, t = TEAM[team];
@@ -241,18 +243,13 @@ function bakeGround(index) {
   const mark = (x, y, rot, text, font, color) => { if (x < a - 260 || x > b + 260) return; g.save(); g.translate(x, y); g.rotate(rot); g.fillStyle = color; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 0, 0); g.restore(); };
   for (const m of [1, -1]) {
     const X = x => (m === 1 ? x : WORLD_W - x);
-    for (const l of LANES) for (const x of [1450, 2160]) {     // a brass arrow in the stone, toward the middle
+    for (const l of LANES) for (const x of [1700, 2700]) {     // a brass arrow in the stone, toward the middle
       const q = laneSpot(X(x), l, -72 * m); g.save(); g.translate(q.x, q.y); g.rotate(q.a + (m === 1 ? 0 : Math.PI)); g.strokeStyle = 'rgba(214,178,106,.6)'; g.lineWidth = 2.6;
       g.beginPath(); g.moveTo(-46, 0); g.lineTo(40, 0); g.moveTo(22, -13); g.lineTo(42, 0); g.lineTo(22, 13); g.moveTo(8, -13); g.lineTo(28, 0); g.lineTo(8, 13); g.stroke(); polyOn(g, -54, 0, 7, 4, 0); g.stroke(); g.restore();
     }
-    for (const l of LANES) if (X(2090) > a - 200 && X(2090) < b + 200) { g.strokeStyle = 'rgba(244,234,208,.36)'; ritual(g, X(2090), laneY(X(2090), l), 74, 5 + l, 9 + l, 2.6); }
-    for (const y of [595, 1055]) if (X(1710) > a - 100 && X(1710) < b + 100) {          // short cuts between the roads: run!
-      g.save(); g.translate(X(1710), m === 1 ? y : WORLD_H - y); g.strokeStyle = 'rgba(233,196,106,.7)'; g.lineWidth = 5; g.lineJoin = 'miter'; g.lineCap = 'butt';
-      for (const s of [-1, 1]) for (const d of [26, 44, 62]) { g.beginPath(); g.moveTo(-22, s * (d - 12)); g.lineTo(0, s * d); g.lineTo(22, s * (d - 12)); g.stroke(); }
-      g.restore();
-    }
-    mark(X(1310), laneY(X(1310)) + 70 * m, tilt(X(1240)), m === 1 ? 'DAWN' : 'DUSK', `400 40px ${FONT_SIGN}`, 'rgba(244,234,208,.5)');
-    for (const l of LANES) for (const x of [1710]) {            // two worn white lines: people cross here
+    for (const l of LANES) if (X(2160) > a - 200 && X(2160) < b + 200) { g.strokeStyle = 'rgba(244,234,208,.36)'; ritual(g, X(2160), laneY(X(2160), l), 74, 5 + l, 9 + l, 2.6); }
+    mark(X(1480), laneY(X(1480)) + 70 * m, tilt(X(1480)), m === 1 ? 'DAWN' : 'DUSK', `400 40px ${FONT_SIGN}`, 'rgba(244,234,208,.5)');
+    for (const l of LANES) for (const x of [1960]) {            // two worn white lines: people cross here
       g.save(); g.translate(X(x), laneY(X(x), l)); g.rotate(laneSpot(X(x), l, 0).a); g.fillStyle = 'rgba(236,226,200,.26)';
       for (const s of [-30, 24]) for (let k = -84; k < 80; k += 18) g.fillRect(s + (k % 5) * 0.4, k, 7, 15);
       g.restore();
@@ -344,6 +341,7 @@ function bakeLight() {
     strokeLane(g, 0, WORLD_W, 0, 210, 'rgba(174,164,146,.24)', l);
     for (const off of [-98, 98]) for (const [w, al] of [[34, 0.09], [90, 0.07], [150, 0.04]]) strokeLane(g, 0, WORLD_W, off, w, side(al), l);
   }
+  parkLights(spot);
   for (const c of decor.candles) spot(c.x, c.y, 74 + c.n * 14, TEAM[c.team].main, 0.34);
   for (let y = -40; y < WORLD_H + 40; y += 60) spot((canalL(y) + canalR(y)) / 2, y, 190, '#5fbf96', 0.26);
   for (const l of decor.lamps) { spot(l.x, l.y - l.side * 40, 270, l.color, 0.68); spot(l.x, l.y - l.side * 40, 120, '#fff0d0', 0.5); }
@@ -480,7 +478,8 @@ function drawLight() {
   const g = lctx, k = view.scale / D, ox = w / 2 - cam.x * k, oy = h / 2 - cam.y * k, p = flick();
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   const sky = storm.flash * storm.flash * 120;
-  g.fillStyle = `rgb(${Math.round(lerp(38, 88, p) + sky)},${Math.round(lerp(46, 96, p) + sky)},${Math.round(lerp(54, 112, p) + sky * 1.1)})`; g.fillRect(0, 0, w, h);
+  const red = redMoon;          // the blood moon colors everything (see forest.js)
+  g.fillStyle = `rgb(${Math.round(lerp(38, 88, p) + sky + 62 * red)},${Math.round(lerp(46, 96, p) * (1 - 0.42 * red) + sky)},${Math.round(lerp(54, 112, p) * (1 - 0.48 * red) + sky * 1.1)})`; g.fillRect(0, 0, w, h);
   g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.12 + 0.88 * p;
   g.drawImage(ground.light, ox, oy, WORLD_W * k, WORLD_H * k);
   const spot = (x, y, r, color, a) => {
@@ -573,8 +572,8 @@ function drawBuildings(x0, x1) {
   const near = b => (b.x + b.w) > x0 - 200 && b.x < x1 + 200;
   const far = b => Math.max(Math.abs(b.x + b.w / 2 - cam.x) - b.w / 2, 0) + Math.max(Math.abs(b.y + b.h / 2 - cam.y) - b.h / 2, 0);
   const list = BLOCKS.filter(near);
-  if (cam.y - view.h / 2 < BAND_TOP + 10) list.push(...decor.towersBg.filter(b => b.y < 850 && near(b)));
-  if (cam.y + view.h / 2 > BAND_BOTTOM - 10) list.push(...decor.towersBg.filter(b => b.y > 850 && near(b)));
+  if (cam.y - view.h / 2 < BAND_TOP + 10) list.push(...decor.towersBg.filter(b => b.y < LANE_MID_Y && near(b)));
+  if (cam.y + view.h / 2 > BAND_BOTTOM - 10) list.push(...decor.towersBg.filter(b => b.y > LANE_MID_Y && near(b)));
   list.sort((a, b) => far(b) - far(a));
   for (const b of list) drawBuilding(b);
   const t = clock(), pulse = beat();
@@ -628,8 +627,8 @@ function drawSteam(x0, x1) {
 function drawFog(x0, x1) {
   if (!quality.light) return;
   const t = clock();
-  for (let i = 0; i < 16; i++) {
-    const river = i > 10, L = WORLD_W + 1200, x = river ? MID_X + Math.sin(i * 2.7 + t * 0.07) * 260 : (((i * 1733 + t * (9 + i % 4 * 4)) % L) + L) % L - 600, y = river ? ((i * 397 + t * 16) % (WORLD_H + 400)) - 200 : BAND_TOP + ((i * 613) % (BAND_BOTTOM - BAND_TOP)), r = 230 + (i * 47) % 150;
+  for (let i = 0; i < 26; i++) {
+    const river = i > 20, L = WORLD_W + 1200, x = river ? MID_X + Math.sin(i * 2.7 + t * 0.07) * 260 : (((i * 1733 + t * (9 + i % 4 * 4)) % L) + L) % L - 600, y = river ? ((i * 397 + t * 16) % (WORLD_H + 400)) - 200 : BAND_TOP + ((i * 613) % (BAND_BOTTOM - BAND_TOP)), r = 230 + (i * 47) % 150;
     if (x < x0 - r || x > x1 + r || y < cam.y - view.h / 2 - r || y > cam.y + view.h / 2 + r) continue;
     ctx.globalAlpha = (river ? 0.13 : 0.085) + 0.03 * Math.sin(t * 0.4 + i); ctx.drawImage(glowSprite(river ? '#8fc4a6' : '#a9aca6'), x - r * 1.5, y - r * 0.7, r * 3, r * 1.4);
   }
@@ -661,7 +660,7 @@ function drawTraffic(x0, x1) {
 function drawSerpent(x0, x1) {
   if (x0 > MID_X + 420 || x1 < MID_X - 420 || !quality.light) return;
   const t = clock() * 0.13, z = 40, n = 26, pts = [], p = 0.55 + 0.45 * flick();
-  const at = u => ({ x: MID_X + Math.sin(u * 2.1) * 90, y: LANE_MID_Y + Math.sin(u) * 640 });
+  const at = u => ({ x: MID_X + Math.sin(u * 2.1) * 90, y: LANE_MID_Y + Math.sin(u) * 1150 });
   for (let i = 0; i < n; i++) { const a = at(t - i * 0.021), w = Math.sin(clock() * 1.9 - i * 0.42) * i * 1.15, b = at(t - i * 0.021 - 0.01), an = Math.atan2(a.y - b.y, a.x - b.x); pts.push({ x: px(a.x - Math.sin(an) * w, z), y: py(a.y + Math.cos(an) * w, z), an }); }
   ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.globalAlpha = 0.34 * p;
   ctx.strokeStyle = '#4fa883'; ctx.lineWidth = 30; ctx.beginPath(); for (const q of pts) ctx.lineTo(q.x, q.y); ctx.globalAlpha = 0.1 * p; ctx.stroke(); ctx.globalAlpha = 0.42 * p; ctx.strokeStyle = '#b8ecc9'; ctx.lineWidth = 4; ctx.stroke();
@@ -692,12 +691,15 @@ function drawRain() {
 /* =====================================================================
    Minimap and camera
    ===================================================================== */
+let parkMap = null;
 function drawMinimap() {
   const w = mm.width, h = mm.height, m = mctx, D = Math.min(2, window.devicePixelRatio || 1);
   if (!w) return;
   const kx = w / WORLD_W, y0 = BAND_TOP - 40, ky = h / (BAND_BOTTOM + 40 - y0), Y = y => (y - y0) * ky, t = clock();
   m.setTransform(1, 0, 0, 1, 0, 0); m.globalAlpha = 1;
   m.fillStyle = '#15120e'; m.fillRect(0, 0, w, h);
+  if (!parkMap || parkMap.width !== w || parkMap.height !== h) { parkMap = makeCanvas(w, h); drawParkMap(parkMap.getContext('2d'), kx, ky, Y); }          // the forest does not move: one picture
+  m.drawImage(parkMap, 0, 0);
   m.fillStyle = '#2c5648'; m.fillRect((MID_X - 90) * kx, 0, 180 * kx, h);
   m.strokeStyle = '#5b4f45'; m.lineWidth = 200 * ky; m.lineCap = 'butt'; m.lineJoin = 'round';
   for (const l of LANES) { m.beginPath(); for (let x = l === 1 ? 0 : BEACON_X; x <= WORLD_W - (l === 1 ? 0 : BEACON_X); x += 100) m.lineTo(x * kx, Y(laneY(x, l))); m.stroke(); }
@@ -705,7 +707,8 @@ function drawMinimap() {
   m.fillStyle = 'rgba(236,228,209,.28)'; for (const s of STEAM) { m.beginPath(); m.arc(s.x * kx, Y(s.y), 80 * kx, 0, TAU); m.fill(); }
   const dot = (x, y, r, color) => { m.fillStyle = color; m.beginPath(); m.arc(x * kx, Y(y), r * D, 0, TAU); m.fill(); };
   for (const c of state.camps) if (c.units.some(u => u.alive)) { m.strokeStyle = TEAM[ROGUE].main; m.lineWidth = 1.5 * D; const s = 3 * D; m.strokeRect(c.x * kx - s, Y(c.y) - s, s * 2, s * 2); }
-  for (const s of state.powers) if (s.type) { const r = (3 + Math.sin(t * 5) * 0.8) * D; m.fillStyle = POWERS[s.type].color; m.beginPath(); m.moveTo(s.x * kx, Y(s.y) - r); m.lineTo(s.x * kx + r, Y(s.y)); m.lineTo(s.x * kx, Y(s.y) + r); m.lineTo(s.x * kx - r, Y(s.y)); m.fill(); }
+  for (const s of state.powers) if (s.type) { const r = (POWERS[s.type].small ? 1.6 : 3 + Math.sin(t * 5) * 0.8) * D; m.fillStyle = POWERS[s.type].color; m.beginPath(); m.moveTo(s.x * kx, Y(s.y) - r); m.lineTo(s.x * kx + r, Y(s.y)); m.lineTo(s.x * kx, Y(s.y) + r); m.lineTo(s.x * kx - r, Y(s.y)); m.fill(); }
+  drawParkIcons(m, kx, Y, D, t);
   if (trainSoon() && Math.sin(t * 12) > 0) { m.fillStyle = 'rgba(255,70,60,.9)'; m.fillRect((MID_X - 60) * kx, 0, 120 * kx, h); }
   if (state.boss) { dot(state.boss.x, state.boss.y, 5.5, TEAM[ROGUE].main); dot(state.boss.x, state.boss.y, 2.5, '#15120e'); }
   for (const u of state.units) {

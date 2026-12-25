@@ -1,7 +1,7 @@
 'use strict';
 /* =====================================================================
    Helpers, world layout and all game numbers.
-   Files load in this order: data, game, twin, street, bots, audio, post, world, units, juice, portraits, ui, main.
+   Files load in this order: data, game, twin, street, park, bots, orders, audio, post, world, units, juice, forest, portraits, ui, relay, net, pwa, main.
    They share one global scope, so there is nothing to build.
    ===================================================================== */
 const TAU = Math.PI * 2;
@@ -33,9 +33,9 @@ const store = {
 /* =====================================================================
    World layout
    ===================================================================== */
-const WORLD_W = 4800, WORLD_H = 1700, MID_X = WORLD_W / 2, LANE_MID_Y = 850;
-const BAND_TOP = 240, BAND_BOTTOM = 1460;   // everybody stays between these lines
-const VIEW_H = 1000;                         // how many world units fit on screen from top to bottom
+const WORLD_W = 6400, WORLD_H = 2800, MID_X = WORLD_W / 2, LANE_MID_Y = WORLD_H / 2;
+const BAND_TOP = 250, BAND_BOTTOM = WORLD_H - 250;   // everybody stays between these lines
+const VIEW_H = 1060;                         // how many world units fit on screen from top to bottom
 const DAWN = 0, DUSK = 1, ROGUE = 2;         // the player is always on the Dawn team; Rogue monsters belong to nobody
 const MAX_LEVEL = 18;
 const FOUNTAIN_R = 330;
@@ -52,9 +52,9 @@ const BRASS = '#e9c46a';     // the color of things you can press or should look
 // Three roads: 0 north, 1 middle, 2 south. They start at one Beacon, run side by side, and meet again at the other Beacon.
 // The map is the same for both teams if you turn it by 180 degrees.
 const LANES = [0, 1, 2], LANE_NAMES = ['north', 'middle', 'south'];
-const LANE_GAP = 460, LANE_HALF = 105;       // from the middle of one road to the next one; half of the width of a road
-const BASE_X = 1180;                         // the roads run side by side between this line and the same line on the other side
-const BEACON_X = 700;
+const LANE_GAP = 980, LANE_HALF = 105;       // from the middle of one road to the next one; half of the width of a road
+const BASE_X = 1600;                         // the roads run side by side between this line and the same line on the other side
+const BEACON_X = 700, TOWER_X = 2440;
 const easeIn = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
 const laneY = (x, lane = 1) => LANE_MID_Y + 32 * Math.sin((x - MID_X) / MID_X * Math.PI)
   + (lane - 1) * LANE_GAP * easeIn((Math.min(x, WORLD_W - x) - BEACON_X) / (BASE_X - BEACON_X));
@@ -71,34 +71,115 @@ function structureLayout(team) {
   return {
     beacon: at(BEACON_X, laneY(BEACON_X)),
     inner: at(1130, laneY(1130)),
-    ['t' + lane(0)]: at(1840, laneY(1840, 0)),
-    ['t' + lane(1)]: at(1840, laneY(1840, 1)),
-    ['t' + lane(2)]: at(1840, laneY(1840, 2)),
+    ['t' + lane(0)]: at(TOWER_X, laneY(TOWER_X, 0)),
+    ['t' + lane(1)]: at(TOWER_X, laneY(TOWER_X, 1)),
+    ['t' + lane(2)]: at(TOWER_X, laneY(TOWER_X, 2)),
   };
 }
 
 // City blocks are walls: [x, y, width, depth, height]. Written for the Dawn half, then turned for the Dusk half.
-// They stand between the roads. The gaps are short cuts: heroes run faster there.
+// They fill the corners behind the outer roads.
 const HALF_BLOCKS = [
-  [1300, 520, 330, 142, 120], [1790, 526, 300, 142, 150],
-  [1300, 980, 330, 142, 150], [1790, 986, 300, 142, 110],
+  [120, 300, 380, 230, 190], [580, 290, 340, 210, 150], [1000, 300, 230, 190, 120], [130, 640, 350, 230, 140],
+  [120, 2270, 380, 230, 150], [580, 2300, 340, 210, 190], [1000, 2310, 230, 190, 140], [130, 1930, 350, 230, 120],
 ];
 const turned = b => [WORLD_W - b[0] - b[2], WORLD_H - b[1] - b[3], b[2], b[3], b[4]];
 const BLOCKS = [...HALF_BLOCKS, ...HALF_BLOCKS.map(turned)].map(([x, y, w, d, h], i) => ({ x, y, w, h: d, z: h, i, half: i < HALF_BLOCKS.length ? DAWN : DUSK }));
 
+/* =====================================================================
+   The Old Park: a big haunted forest between the three roads
+   ===================================================================== */
+// Everything here is written for the Dawn half: the park north of the middle road (y about 910) and the one south of it (y about 1890).
+const flip = o => ({ ...o, x: WORLD_W - o.x, y: WORLD_H - o.y });          // the same place on the other side of the map
+const PARK_X = 1240;                         // here the park begins
+// How deep a place is inside of the park. Less than 0: outside.
+const parkDepth = (x, y) => Math.min(Math.min(x, WORLD_W - x) - PARK_X, y - laneY(x, 0) - LANE_HALF - 46, laneY(x, 2) - y - LANE_HALF - 46, Math.abs(y - laneY(x, 1)) - LANE_HALF - 46);
+const inPark = (x, y) => parkDepth(x, y) > 0;
+// Trails: lists of places. Heroes run fast on them, and no tree stands there.
+const HALF_TRAILS = [
+  // north: the long trail, and the ways between the roads
+  [[1330, 1030], [1500, 960], [1800, 890], [2120, 940], [2450, 900], [2800, 880], [MID_X, 910]],
+  [[1850, 480], [1800, 890], [1880, 1340]],
+  [[2120, 940], [2240, 1150], [2170, 1340]],
+  [[2600, 480], [2640, 690], [2800, 880], [2690, 1120], [2760, 1340]],
+  [[2120, 480], [2070, 650], [2120, 940]],
+  // south
+  [[1330, 1770], [1560, 1850], [1850, 1930], [2170, 1870], [2500, 1900], [2850, 1930], [MID_X, 1890]],
+  [[1800, 2320], [1850, 1930], [1780, 1460]],
+  [[2240, 2320], [2280, 2120], [2170, 1870], [2210, 1460]],
+  [[2700, 2320], [2750, 2130], [2850, 1930], [2670, 1690], [2730, 1460]],
+];
+const TRAIL_HALF = 62;
+const TRAILS = [...HALF_TRAILS, ...HALF_TRAILS.map(t => t.map(([x, y]) => [WORLD_W - x, WORLD_H - y]))];
+function trailDist(x, y) {
+  let best = Infinity;
+  for (const t of TRAILS) for (let i = 1; i < t.length; i++) {
+    const [ax, ay] = t[i - 1], [bx, by] = t[i];
+    if (x < Math.min(ax, bx) - 400 || x > Math.max(ax, bx) + 400) continue;
+    const dx = bx - ax, dy = by - ay, k = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0, 1), d = Math.hypot(ax + dx * k - x, ay + dy * k - y);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+// Shops in the park. Each half has both of them. zora: artifacts, tiger: the black market.
+const HALF_STORES = [{ kind: 'tiger', x: 2450, y: 800, r: 200 }, { kind: 'zora', x: 2500, y: 2010, r: 200 }];
+const STORES = [...HALF_STORES.map(o => ({ ...o, team: DAWN })), ...HALF_STORES.map(o => ({ ...flip(o), team: DUSK }))];
+// Old altars: stand there to light one for your team.
+const HALF_ALTARS = [{ x: 2800, y: 880 }];
+const ALTARS = [...HALF_ALTARS, ...HALF_ALTARS.map(flip)].map(o => ({ ...o, r: 130 }));
+// Big old things that nobody took away. They are walls too. r: how wide.
+const HALF_SIGHTS = [{ kind: 'carousel', x: 1530, y: 880, r: 96 }, { kind: 'angel', x: 1560, y: 1950, r: 44 }, { kind: 'tomb', x: 2160, y: 2010, r: 58 }, { kind: 'greenhouse', x: 2330, y: 1190, r: 62 }, { kind: 'angel', x: 2920, y: 2040, r: 40 }];
+const SIGHTS = [...HALF_SIGHTS, ...HALF_SIGHTS.map(flip)];
+
 // Fog hides a hero from enemies who are outside of it.
-const HALF_STEAM = [[1710, 594, 82], [1710, 1054, 82]];
+const HALF_STEAM = [[1960, 1130, 92], [2640, 1010, 88], [2010, 2060, 92], [2960, 1720, 92], [3010, 1090, 84]];
 const STEAM = [...HALF_STEAM, ...HALF_STEAM.map(([x, y, r]) => [WORLD_W - x, WORLD_H - y, r])].map(([x, y, r]) => ({ x, y, r }));
 
-// Camps of stray monsters behind the first towers. Each team has two on its own side.
+// Camps of stray monsters. Each team has six on its own side: two in the old town behind the roads, four in the park.
 const HALF_CAMPS = [
-  { x: 1150, y: 600, type: 'scrap', respawn: 70 },
-  { x: 1150, y: 1075, type: 'enforcer', respawn: 100, chip: 'rage' },
+  { x: 1040, y: 700, type: 'scrap', respawn: 75 },
+  { x: 1040, y: 2090, type: 'scrap', respawn: 75 },
+  { x: 2010, y: 650, type: 'hound', respawn: 85 },
+  { x: 2240, y: 1150, type: 'enforcer', respawn: 100 },
+  { x: 2280, y: 2130, type: 'widow', respawn: 100 },
+  { x: 1800, y: 1650, type: 'hound', respawn: 85 },
 ];
-const CAMPS = [...HALF_CAMPS.map(c => ({ ...c, team: DAWN })), ...HALF_CAMPS.map(c => ({ ...c, team: DUSK, x: WORLD_W - c.x, y: WORLD_H - c.y }))];
+const CAMPS = [...HALF_CAMPS.map(c => ({ ...c, team: DAWN })), ...HALF_CAMPS.map(c => ({ ...flip(c), team: DUSK }))];
 const CAMP_FIRST = 120;
-const BOSS_PITS = [{ x: MID_X, y: 1080 }, { x: MID_X, y: 620 }];
-const POWER_SPOTS = [{ x: MID_X - 230, y: 610 }, { x: MID_X + 230, y: 1090 }];
+const BOSS_PITS = [{ x: MID_X, y: 1890 }, { x: MID_X, y: 910 }];
+const HALF_POWERS = [{ x: 2850, y: 1930 }, { x: MID_X - 190, y: 1130 }];
+const POWER_SPOTS = [...HALF_POWERS, ...HALF_POWERS.map(flip)];
+// Free places where something can fall from the sky.
+const HALF_CLEARINGS = [[1700, 900], [2120, 940], [2640, 690], [2690, 1130], [1850, 1930], [1700, 1890], [2170, 1870], [2670, 1690], [2760, 2130], [3010, 1900], [3000, 895]];
+const CLEARINGS = [...HALF_CLEARINGS, ...HALF_CLEARINGS.map(([x, y]) => [WORLD_W - x, WORLD_H - y])].map(([x, y]) => ({ x, y }));
+
+// Trees are round walls. They are planted by a fixed plan, so every computer has the same forest. tone, kind and turn are only for the picture.
+const TREES = (() => {
+  const R = seeded(1938), out = [], open = [];
+  for (const o of STORES) open.push([o.x, o.y, 150]);
+  for (const o of ALTARS) open.push([o.x, o.y, 140]);
+  for (const o of SIGHTS) open.push([o.x, o.y, o.r + (o.kind === 'carousel' ? 110 : 60)]);
+  for (const o of CAMPS) open.push([o.x, o.y, 128]);
+  for (const o of BOSS_PITS) open.push([o.x, o.y, 210]);
+  for (const o of STEAM) open.push([o.x, o.y, o.r + 6]);
+  for (const o of POWER_SPOTS) open.push([o.x, o.y, 70]);
+  const add = o => { out.push(o, { ...flip(o), turn: o.turn + Math.PI }); };
+  for (let i = 0; i < 26000; i++) {
+    const near = R() < 0.7 && out.length ? out[Math.floor(R() * out.length)] : null, big = R(), r = i < 5000 ? 46 + big * 34 : 24 + big * 24, a = R() * TAU;
+    // most trees grow close to another one, so there are thick woods and open places
+    const x = near ? near.x + Math.cos(a) * (near.r + r - 8) : PARK_X + R() * (MID_X - PARK_X), y = near ? near.y + Math.sin(a) * (near.r + r - 8) : BAND_TOP + R() * (BAND_BOTTOM - BAND_TOP), seed = Math.floor(R() * 1e6), turn = R() * TAU, k = R(), tone = R();
+    if (parkDepth(x, y) < r * 0.75 - 24 || x > MID_X - 150 - r) continue;          // the canal and the track are free
+    if (trailDist(x, y) < TRAIL_HALF + r * 0.9 || open.some(([p, q, d]) => Math.hypot(x - p, y - q) < d + r)) continue;
+    if (out.some(t => { const d = Math.hypot(x - t.x, y - t.y) - r - t.r; return d < -16 || (d > 3 && d < 58); })) continue;          // trees touch, or there is a real way between them
+    // near the canal most trees are dead
+    add({ x, y, r, seed, turn, tone, kind: k < 0.1 + 0.4 * clamp((x - 2300) / 900, 0, 1) ? 'dead' : k > 0.86 ? 'pine' : 'leaf' });
+  }
+  return out.sort((a, b) => a.x - b.x).map(t => ({ ...t, half: t.x < MID_X ? DAWN : DUSK }));
+})();
+// All round walls together: trees, old things, and the houses of the shops (they stand behind the place where you buy).
+const storeHouse = s => ({ x: s.x, y: s.y + (s.y < laneY(s.x, 1) ? -1 : 1) * 86 });
+const ROUNDS = [...TREES, ...SIGHTS, ...STORES.map(s => ({ ...storeHouse(s), r: s.kind === 'zora' ? 62 : 74 }))].map(({ x, y, r }) => ({ x, y, r })).sort((a, b) => a.x - b.x);
 
 /* =====================================================================
    What comes when. A match starts with only ghouls, walking and the basic attack.
@@ -110,6 +191,18 @@ const UNLOCK = { shop: 3, flask: 4, talent: 6, swing: 6, twin: 7, pact: 9, relic
 const BOSS_FIRST = 420, BOSS_AGAIN = 210;
 const POWER_FIRST = 180, POWER_AGAIN = 70;
 const BLACKOUT_FIRST = 540, BLACKOUT_AGAIN = 210, BLACKOUT_WARN = 10, BLACKOUT_TIME = 14;
+// The park wakes up step by step: one new thing at a time, and later many of them together. first, again: seconds. Rush has everything two times sooner.
+const PARK = {
+  chest: { first: 120, again: 38, time: 2.4, r: 74 },          // a coffin full of money. time: how long you must stand there
+  zora: { first: 200 }, tiger: { first: 300 },
+  altar: { first: 250, time: 4, power: 0.05, gold: 0.8 },
+  truck: { first: 345, again: 65, speed: 112 },
+  rider: { first: 400, again: 70, stay: 80 },
+  parade: { first: 440, again: 85, speed: 150, half: 380 },
+  peddler: { first: 490, again: 80, stay: 48, cut: 0.6 },
+  moon: { first: 535, again: 120, time: 30, speed: 1.2, dmg: 1.25, gold: 2 },
+  stars: { first: 590, again: 85, time: 15 },
+};
 const EVENT_SHOW = 45;       // the screen shows an event only this many seconds before its first time
 
 /* =====================================================================
@@ -155,11 +248,70 @@ const PART_ORDER = ['blade', 'servo', 'lens', 'leech', 'chip', 'cell', 'heart', 
 const UPGRADE_ORDER = ['katana', 'gauntlet', 'railcore', 'overmind', 'cascade', 'virus', 'cloak', 'titan', 'mirror', 'second', 'phase', 'sprint'];
 const SELL_PART = 0.6;
 
+/* =====================================================================
+   Artifacts. Madame Zora sells them in the park. A hero has two pockets for them.
+   ===================================================================== */
+const ART_SLOTS = 2;
+const ARTIFACTS = {
+  lantern: { name: 'Wisp Lantern', cost: 850, role: 'melee', text: 'Three blue fires fly around you. They burn every enemy they touch.' },
+  raven:   { name: 'Raven of Salem', cost: 900, role: 'ranged', text: 'A raven flies with you. Every 1.5 seconds it attacks the closest enemy.' },
+  skull:   { name: 'Crystal Skull', cost: 750, role: 'ranged', text: 'Each last hit gives you a soul: +1 attack damage and +0.5% ability damage. It can hold 60 souls.' },
+  dime:    { name: "Devil's Dime", cost: 600, text: 'You get 25% more dollars from ghouls and monsters, and 1.5 dollars every second.' },
+  fern:    { name: 'Fern Flower', cost: 650, text: 'In the park you run 20% faster and heal 2% of your health every second.' },
+  mask:    { name: 'Hollow Mask', cost: 800, role: 'ranged', text: 'When your health falls below 35%, nobody can see you for 2.5 seconds, and you run faster. Works again after 45 seconds.' },
+  bell:    { name: 'Drowned Bell', cost: 900, role: 'melee', text: 'Every 6 seconds it rings, if an enemy is near. The wave hurts all enemies around you and makes them slow.' },
+  feather: { name: 'Phoenix Feather', cost: 800, role: 'melee', text: 'When you fall, you explode and come back in half of the time.' },
+  watch:   { name: 'Stopped Watch', cost: 950, text: 'Your abilities, your relic and your Twin are ready 15% sooner.', stats: { hp: 100 } },
+  chalice: { name: 'Blood Chalice', cost: 850, role: 'melee', text: 'A kill or an assist heals you for 35% of your health. A last hit heals you for 3%.', stats: { hp: 150 } },
+  flute:   { name: 'Bone Flute', cost: 700, role: 'support', text: 'Ghouls of your team near you deal 40% more damage and walk faster.' },
+  comet:   { name: 'Fallen Star', cost: 1200, role: 'ranged', text: 'Every 9 seconds a star falls on the closest enemy hero near you.' },
+};
+const ART_IDS = Object.keys(ARTIFACTS);
+
+/* =====================================================================
+   The black market (a bar called The Blind Tiger). Things that work at once. cd: seconds until you can buy the same thing again
+   ===================================================================== */
+const WARES = {
+  soup:   { name: 'Hot Soup', icon: 'heal', cost: 90, cd: 25, text: 'You get 50% of your health and spirit back.',
+    use(h) { heal(h, h.maxHp * 0.5); h.mana = Math.min(h.maxMana, h.mana + h.maxMana * 0.5); fxRing(h.x, h.y, 20, 90, 0.5, '#a9e0b0', 6); } },
+  gin:    { name: 'Dragon Gin', icon: 'flame', cost: 220, cd: 60, text: 'For 50 seconds you deal 18% more damage and run 10% faster.',
+    use(h) { addBuff(h, { id: 'gin', dur: 50, power: 0.18, haste: 0.1 }); fxRing(h.x, h.y, 90, 20, 0.5, '#ff8a3a', 7); fxSparks(h.x, h.y, '#ff8a3a', 14, 260, 5); } },
+  powder: { name: 'Vanishing Powder', icon: 'ghost', cost: 180, cd: 60, text: 'For 12 seconds nobody can see you, and you run 25% faster. An attack ends it.',
+    use(h) { addBuff(h, { id: 'powder', dur: 12, stealth: true, haste: 0.25 }); h.lastLoudAt = -99; fxSmoke(h.x, h.y, 7, 60, false); } },
+  gang:   { name: 'Hire a Gang', icon: 'team', cost: 320, cd: 70, text: 'Three bruisers with guns join your ghouls on the closest road.',
+    use(h) {
+      const lane = laneOf(h), dir = h.team === DAWN ? 1 : -1, home = nextBuilding(h.team, lane);
+      for (const [i, off] of [-55, 0, 55].entries()) { const x = home.x + dir * (90 + i * 8), c = makeCreep('bruiser', h.team, x, laneY(x, lane) + off, off, lane); fxSmoke(c.x, c.y, 2, 40, true); }
+      forPlayer(h, () => toast(`Your gang starts at your ${home.lane === null ? 'last' : LANE_NAMES[lane]} ${home.kind === 'beacon' ? 'Beacon' : 'tower'}.`, 'good'));
+    } },
+  boom:   { name: 'Bootleg Dynamite', icon: 'bomb', cost: 280, cd: 70, text: 'Barrels explode under the first enemy ghouls on the closest road.',
+    problem: h => (frontCreep(1 - h.team, laneOf(h)) ? '' : 'There are no enemy ghouls on this road now.'),
+    use(h) {
+      const c = frontCreep(1 - h.team, laneOf(h)), dir = h.team === DAWN ? 1 : -1;
+      for (let i = 0; i < 6; i++) { const x = c.x + dir * (i * 62 - 40); spawnAoe({ src: h, x, y: laneY(x, c.lane) + (i % 2 ? 34 : -34), r: 125, delay: 0.7 + i * 0.13, dmg: 230 + 14 * h.level, color: '255,140,60', style: 'rockets' }); }
+    } },
+  bribe:  { name: 'Night Masons', icon: 'plate', cost: 350, cd: 110, text: 'Your most broken tower gets 35% of its health back. Late in a match it is less.',
+    problem: h => (brokenTower(h.team) ? '' : 'All your towers are fine.'),
+    use(h) {
+      const s = brokenTower(h.team); s.hp = Math.min(s.maxHp, s.hp + s.maxHp * 0.35 / oldWalls());
+      fxRing(s.x, s.y, 160, 60, 0.8, TEAM[h.team].light, 9); fxPillar(s.x, s.y, TEAM[h.team].main);
+      forPlayer(h, () => toast(`The masons repair your ${s.kind === 'beacon' ? 'Beacon' : `${s.lane === null ? 'last' : LANE_NAMES[s.lane]} tower`}.`, 'good'));
+    } },
+};
+const WARE_IDS = Object.keys(WARES);
+const brokenTower = team => structuresOf(team).filter(s => s.alive && s.hp < s.maxHp * 0.97).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0] || null;
+const STORE = {
+  zora: { name: "Madame Zora", what: 'artifacts', color: '#8fd6ff' },
+  tiger: { name: 'The Blind Tiger', what: 'the black market', color: '#ff9a4a' },
+  peddler: { name: 'The Night Peddler', what: 'cheap artifacts', color: '#b9f0a0' },
+};
+
 const CREEPS = {
-  melee:  { hp: 330, dmg: 13, atkCd: 1.0,  range: 62,  speed: 135, r: 17, gold: 40, xp: 42 },
-  ranged: { hp: 220, dmg: 21, atkCd: 1.25, range: 250, speed: 135, r: 15, gold: 32, xp: 34, projSpeed: 620 },
-  siege:  { hp: 650, dmg: 30, atkCd: 1.8,  range: 300, speed: 125, r: 25, gold: 65, xp: 65, projSpeed: 560, siegeMul: 2.2 },
+  melee:  { hp: 330, dmg: 13, atkCd: 1.0,  range: 62,  speed: 148, r: 17, gold: 40, xp: 42 },
+  ranged: { hp: 220, dmg: 21, atkCd: 1.25, range: 250, speed: 148, r: 15, gold: 32, xp: 34, projSpeed: 620 },
+  siege:  { hp: 650, dmg: 30, atkCd: 1.8,  range: 300, speed: 138, r: 25, gold: 65, xp: 65, projSpeed: 560, siegeMul: 2.2 },
   warden: { hp: 2600, dmg: 85, atkCd: 1.5, range: 130, speed: 112, r: 56, gold: 160, xp: 220, siegeMul: 2.6 },
+  bruiser: { hp: 760, dmg: 34, atkCd: 0.9, range: 230, speed: 140, r: 20, gold: 45, xp: 60, projSpeed: 900, siegeMul: 1.5 },      // from the black market
   // only in the Night Shift
   scrap:  { hp: 170, dmg: 14, atkCd: 1.0,  range: 200, speed: 175, r: 15, gold: 18, xp: 24, projSpeed: 600 },
   enforcer: { hp: 1000, dmg: 46, atkCd: 1.4, range: 90, speed: 120, r: 32, gold: 60, xp: 95, siegeMul: 1.4 },
@@ -167,6 +319,11 @@ const CREEPS = {
 const NEUTRALS = {
   scrap:    { name: 'Gargoyle', hp: 300, dmg: 17, atkCd: 1.1, range: 230, speed: 150, r: 17, gold: 24, xp: 38, projSpeed: 750 },
   enforcer: { name: 'Golem', hp: 900, dmg: 44, atkCd: 1.4, range: 90, speed: 150, r: 32, gold: 70, xp: 110 },
+  hound:    { name: 'Black Dog', hp: 330, dmg: 21, atkCd: 0.8, range: 58, speed: 205, r: 18, gold: 30, xp: 44 },
+  widow:    { name: 'The Widow', hp: 1050, dmg: 40, atkCd: 1.5, range: 250, speed: 140, r: 34, gold: 90, xp: 130, projSpeed: 700 },
+  // these two walk over the whole map
+  rider:    { name: 'Headless Horseman', hp: 1900, dmg: 70, atkCd: 1.1, range: 95, speed: 205, r: 36, gold: 170, xp: 260 },
+  truck:    { name: 'Bank Truck', hp: 1300, dmg: 0, atkCd: 9, range: 0, speed: 112, r: 44, gold: 60, xp: 120 },
   boss:     { name: 'The Warden', hp: 4300, dmg: 88, atkCd: 1.5, range: 170, speed: 130, r: 66, gold: 0, xp: 0 },
 };
 
@@ -184,10 +341,10 @@ const DIFFS = {
 // gold, xp: everybody gets this many times more. cd: abilities need this part of their normal time.
 const MODES = {
   duel:  { label: '1v1', size: 1, note: 'You against one enemy hero, on three roads.', buildingHp: 0.85, bossHp: 0.8, xpShare: [0.7], goldShare: 0 },
-  team:  { label: '3v3', size: 3, note: 'You and two bot teammates against three enemy heroes.', crewNote: 'You and your friends against three enemy heroes.', buildingHp: 1.9, bossHp: 1.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
-  five:  { label: '5v5', size: 5, note: 'You and four bot teammates against five enemy heroes.', crewNote: 'You and up to four friends against five enemy heroes.', buildingHp: 3, bossHp: 2.4, xpShare: [1, 0.75, 0.6, 0.52, 0.46], goldShare: 0.3 },
+  team:  { label: '3v3', size: 3, note: 'You and two bot teammates against three enemy heroes.', crewNote: 'You and your friends against three enemy heroes.', buildingHp: 1.6, bossHp: 1.5, xpShare: [1, 0.75, 0.6], goldShare: 0.4 },
+  five:  { label: '5v5', size: 5, note: 'You and four bot teammates against five enemy heroes.', crewNote: 'You and up to four friends against five enemy heroes.', buildingHp: 2.7, bossHp: 2.4, xpShare: [1, 0.75, 0.6, 0.52, 0.46], goldShare: 0.3 },
   rush:  { label: 'Rush', size: 3, note: 'A fast 3v3. You reach new levels twice as fast, abilities are ready much sooner, and you get more pacts.', buildingHp: 1.4, bossHp: 1.2, xpShare: [1, 0.8, 0.7], goldShare: 0.5,
-    gold: 1.6, xp: 2, cd: 0.62, modLevels: [9, 11, 12, 13, 14, 15, 16, 17], trainFirst: 120, bossFirst: 210, darkFirst: 270 },
+    gold: 1.6, xp: 2, cd: 0.62, modLevels: [9, 11, 12, 13, 14, 15, 16, 17], park: 0.5, trainFirst: 120, bossFirst: 210, darkFirst: 270 },
   night: { label: 'Night Shift', size: 1, night: true, crew: 3, note: 'Wave after wave of monsters, alone or with friends. Protect your Beacon as long as you can.', buildingHp: 2.4, bossHp: 1, xpShare: [1, 0.75, 0.6], goldShare: 0.4,
     gold: 1, xp: 1.6, cd: 0.8, modLevels: [9] },
 };
@@ -241,6 +398,19 @@ const POWERS = {
   power:  { name: 'Fury', color: '#ff6a3a', text: 'You deal 30% more damage for 12 seconds.', take(h) { addBuff(h, { id: 'p-power', dur: 12, power: 0.3 }); } },
   repair: { name: 'Elixir', color: '#86e08c', text: 'You get 40% of your health and spirit.', take(h) { heal(h, h.maxHp * 0.4); h.mana = Math.min(h.maxMana, h.mana + h.maxMana * 0.4); } },
   shield: { name: 'Guardian', color: '#9cc8e0', text: 'A strong shield protects you for 12 seconds.', take(h) { addBuff(h, { id: 'p-shield', dur: 12, shield: 160 + 35 * h.level }); } },
+};
+
+const POWER_TYPES = Object.keys(POWERS);          // what comes to the places on the map. The next two only lie on the ground after something happened
+Object.assign(POWERS, {
+  cash: { name: 'Money bag', color: '#e9c46a', small: true, take(h) { const g = 45 + 3 * h.level; earn(h, g); forPlayer(h, () => addText(h.x, h.y - 60, '+' + Math.round(g), '#f0c860', 26)); } },
+  star: { name: 'Star dust', color: '#a9d4ff', small: true, take(h) { earn(h, 30); grantXp(h, 40 + 5 * h.level); forPlayer(h, () => addText(h.x, h.y - 60, 'Star dust', '#a9d4ff', 24)); } },
+});
+// What lives in a camp: [type, dx, dy]
+const CAMP_MOBS = {
+  scrap: [['scrap', -46, 20], ['scrap', 48, 26], ['scrap', 0, -46]],
+  enforcer: [['enforcer', 0, 0], ['scrap', -78, 26]],
+  hound: [['hound', -44, 18], ['hound', 46, 24], ['hound', 2, -44]],
+  widow: [['widow', 0, 0]],
 };
 
 /* =====================================================================
@@ -308,7 +478,7 @@ const TIERS = [null, { name: 'Common', color: '#cbb78e', weight: 1 }, { name: 'R
    Night Shift: one hero, or a team of three, against waves of monsters
    ===================================================================== */
 const NIGHT = {
-  pause: 9, limit: 48, spawnX: MID_X + 620,
+  pause: 9, limit: 54, spawnX: MID_X + 330,
   grow: n => 0.72 + 0.07 * (n - 1) + 0.008 * (n - 1) * (n - 1),
   lanes: n => (n < 3 ? [1] : n < 6 ? [0, 2] : LANES),      // the roads that monsters use in wave n
   crowd: 2.2, tough: 1.7,                      // a team of three meets more monsters, and they are stronger
@@ -808,6 +978,11 @@ const ACHIEVEMENTS = {
   gap:      { name: 'Mind the Gap', text: 'An enemy hero you hit is caught by the Night Express.' },
   unreal:   { name: 'Possessed', text: 'Reach the highest Swing.' },
   dodge:    { name: 'Close Call', text: 'Make 5 close calls in one match.' },
+  truck:    { name: 'Bank Holiday', text: 'Break open a bank truck.' },
+  rider:    { name: 'Off with His Horse', text: 'Break the Headless Horseman.' },
+  altar:    { name: 'Light Keeper', text: 'Light an altar in the park.' },
+  coffin:   { name: 'Rest in Money', text: 'Open a coffin full of money.' },
+  artifact: { name: 'Two Full Pockets', text: 'Carry two artifacts at the same time.' },
   night10:  { name: 'Night Owl', text: 'Reach wave 10 in the Night Shift.' },
   night20:  { name: 'Until Sunrise', text: 'Reach wave 20 in the Night Shift.' },
 };
